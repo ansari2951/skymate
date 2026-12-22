@@ -52,6 +52,7 @@ function updateHeaderAndHero() {
   $("mode-badge").textContent = modeMap[currentConfig.approvalMode] || "Safe mode";
   $("floating-bar-toggle").checked = currentConfig.floatingBarEnabled !== false;
   $("wake-toggle").checked = Boolean(currentConfig.wakeWordEnabled);
+  $("tts-toggle").checked = currentConfig.voiceRepliesEnabled !== false;
   $("lang-select").value = currentConfig.language || "hinglish";
   $("wake-quick-btn").textContent = currentConfig.wakeWordEnabled
     ? '“Hey SkyMate” active'
@@ -318,6 +319,7 @@ $("clear-key-btn").addEventListener("click", async () => {
 $("save-voice-btn").addEventListener("click", async () => {
   currentConfig = await window.awaaz.saveConfig({
     wakeWordEnabled: $("wake-toggle").checked,
+    voiceRepliesEnabled: $("tts-toggle").checked,
     language: $("lang-select").value,
   });
   updateHeaderAndHero();

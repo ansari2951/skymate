@@ -26,6 +26,7 @@ let tray = null;
 let configStore = null;
 let wakeProc = null;
 let dictateProc = null;
+let speakProc = null;
 let currentTaskAbort = null;
 let isRunning = false;
 const activityLog = [];
@@ -284,8 +285,31 @@ async function executeAction(action) {
   }
 }
 
+function stopSpeaking() {
+  if (speakProc) {
+    try { speakProc.kill(); } catch {}
+    speakProc = null;
+  }
+}
+
+function speakReply(text) {
+  if (process.platform !== "win32") return;
+  if (!configStore?.getPublic?.().voiceRepliesEnabled) return;
+  const clean = String(text || "").replace(/\s+/g, " ").trim().slice(0, 220);
+  if (!clean) return;
+  stopSpeaking();
+  const scriptPath = path.join(__dirname, "..", "scripts", "speak.ps1");
+  speakProc = spawn(
+    "powershell.exe",
+    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath, "-Text", clean],
+    { windowsHide: true }
+  );
+  speakProc.on("exit", () => { speakProc = null; });
+}
+
 function stopTask() {
   unregisterStopKey();
+  stopSpeaking();
   if (currentTaskAbort) {
     currentTaskAbort.abort();
     currentTaskAbort = null;
@@ -331,6 +355,7 @@ async function runCommand(rawInput) {
         const result = await executeAction(action);
         addLog("action", action.label || result);
         setStatus("done", action.label || result, { step: i + 1, totalSteps: total });
+        if (i === total - 1 && action.label) speakReply(action.label);
         prevType = action.type;
         const delayMs = action.type === "open_app" || action.type === "open_url" ? 1400 : 300;
         if (total > 1) {
@@ -358,9 +383,28 @@ async function runCommand(rawInput) {
 
     const history = [];
     const maxSteps = 10;
+    let lastCursor = null;
 
     for (let step = 1; step <= maxSteps; step++) {
       if (signal.aborted) break;
+
+      // Takeover protection: if user moved the mouse significantly after SkyMate acted, pause safely.
+      if (lastCursor && process.platform === "win32") {
+        try {
+          const cur = await win.getCursorPos();
+          const dist = Math.hypot(cur.x - lastCursor.x, cur.y - lastCursor.y);
+          if (dist > 45) {
+            const pauseMsg = "Paused · Aap ne mouse control le liya.";
+            addLog("system", pauseMsg);
+            setStatus("idle", pauseMsg);
+            speakReply(pauseMsg);
+            break;
+          }
+        } catch {
+          // Ignore cursor read errors
+        }
+      }
+
       setStatus("working", `Screen dekh raha hoon (step ${step}/${maxSteps})...`, { step, totalSteps: maxSteps });
 
       const shot = await captureScreen();
@@ -386,6 +430,7 @@ async function runCommand(rawInput) {
         const reply = action.reply || "Kaam ho gaya!";
         addLog("assistant", reply);
         setStatus("done", reply);
+        speakReply(reply);
         break;
       }
 
@@ -402,6 +447,9 @@ async function runCommand(rawInput) {
 
       await yieldFocusToActiveApp(action.type);
       const resText = await executeAction(action);
+      if (process.platform === "win32") {
+        try { lastCursor = await win.getCursorPos(); } catch {}
+      }
       const summary = action.reply || resText;
       history.push(`${action.type} -> ${summary}`);
       addLog("action", summary);
@@ -603,6 +651,7 @@ app.on("will-quit", () => {
   globalShortcut.unregisterAll();
   stopWakeWord();
   stopDictation();
+  stopSpeaking();
 });
 
 app.on("window-all-closed", (e) => {
