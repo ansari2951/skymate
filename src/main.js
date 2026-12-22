@@ -1,0 +1,528 @@
+const {
+  app,
+  BrowserWindow,
+  globalShortcut,
+  ipcMain,
+  desktopCapturer,
+  screen,
+  dialog,
+  Tray,
+  Menu,
+  safeStorage,
+  nativeImage,
+} = require("electron");
+const path = require("node:path");
+const { spawn } = require("node:child_process");
+
+const { parseCommand } = require("./commands");
+const { needsApproval, validateAiAction } = require("./guard");
+const { createConfigStore } = require("./config");
+const { planNextAction, testConnection } = require("./ai");
+const win = require("./windows-control");
+
+let dashboardWin = null;
+let barWin = null;
+let tray = null;
+let configStore = null;
+let wakeProc = null;
+let currentTaskAbort = null;
+let isRunning = false;
+const activityLog = [];
+
+function emit(channel, payload) {
+  for (const w of [dashboardWin, barWin]) {
+    if (w && !w.isDestroyed()) w.webContents.send(channel, payload);
+  }
+}
+
+function addLog(kind, text) {
+  const entry = {
+    time: new Date().toLocaleTimeString(),
+    kind,
+    text: String(text),
+  };
+  activityLog.unshift(entry);
+  if (activityLog.length > 60) activityLog.pop();
+  emit("log", entry);
+}
+
+function setStatus(state, message) {
+  emit("status", { state, message, running: isRunning });
+}
+
+function getAppIcon() {
+  const iconPath = path.join(__dirname, "..", "assets", "icon.png");
+  const img = nativeImage.createFromPath(iconPath);
+  return img.isEmpty() ? nativeImage.createEmpty() : img;
+}
+
+function registerStopKey() {
+  try {
+    globalShortcut.register("Escape", () => stopTask());
+  } catch {
+    // Ignore if unavailable
+  }
+}
+
+function unregisterStopKey() {
+  try {
+    globalShortcut.unregister("Escape");
+  } catch {
+    // Ignore
+  }
+}
+
+async function yieldFocusToActiveApp(actionType) {
+  const needsExternalFocus = [
+    "scroll",
+    "hotkey",
+    "press",
+    "type_text",
+    "click",
+    "double_click",
+    "right_click",
+    "click_here",
+    "double_click_here",
+    "right_click_here",
+  ].includes(actionType);
+  if (!needsExternalFocus) return;
+
+  let yielded = false;
+  if (barWin && !barWin.isDestroyed() && barWin.isVisible() && barWin.isFocused()) {
+    barWin.hide();
+    yielded = true;
+  }
+  if (dashboardWin && !dashboardWin.isDestroyed() && dashboardWin.isFocused()) {
+    dashboardWin.blur();
+    yielded = true;
+  }
+  if (yielded) {
+    await new Promise((r) => setTimeout(r, 250));
+  }
+}
+
+function createDashboard() {
+  if (dashboardWin && !dashboardWin.isDestroyed()) {
+    dashboardWin.show();
+    dashboardWin.focus();
+    return;
+  }
+  dashboardWin = new BrowserWindow({
+    width: 920,
+    height: 640,
+    minWidth: 760,
+    minHeight: 520,
+    title: "SkyMate — Desktop Assistant",
+    icon: getAppIcon(),
+    backgroundColor: "#0e1117",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  dashboardWin.loadFile(path.join(__dirname, "ui", "dashboard.html"));
+  dashboardWin.on("close", (e) => {
+    if (!app.isQuiting) {
+      e.preventDefault();
+      dashboardWin.hide();
+    }
+  });
+}
+
+function createFloatingBar() {
+  if (barWin && !barWin.isDestroyed()) return barWin;
+  const display = screen.getPrimaryDisplay().workAreaSize;
+  barWin = new BrowserWindow({
+    width: 560,
+    height: 112,
+    x: Math.round((display.width - 560) / 2),
+    y: 42,
+    frame: false,
+    transparent: true,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    resizable: false,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  barWin.loadFile(path.join(__dirname, "ui", "bar.html"));
+  return barWin;
+}
+
+function toggleFloatingBar() {
+  const bar = createFloatingBar();
+  if (bar.isVisible()) {
+    bar.hide();
+  } else {
+    bar.show();
+    bar.focus();
+    bar.webContents.send("focus-input");
+  }
+}
+
+function createTray() {
+  tray = new Tray(getAppIcon().resize({ width: 16, height: 16 }));
+  tray.setToolTip("SkyMate — Ctrl+Space to open bar");
+  const menu = Menu.buildFromTemplate([
+    { label: "Open SkyMate Dashboard", click: () => createDashboard() },
+    { label: "Toggle Floating Bar (Ctrl+Space)", click: () => toggleFloatingBar() },
+    { label: "Stop Current Task (Esc)", click: () => stopTask() },
+    { type: "separator" },
+    {
+      label: "Quit",
+      click: () => {
+        app.isQuiting = true;
+        stopWakeWord();
+        app.quit();
+      },
+    },
+  ]);
+  tray.setContextMenu(menu);
+  tray.on("double-click", () => createDashboard());
+}
+
+async function captureScreen() {
+  const primary = screen.getPrimaryDisplay();
+  const { width, height } = primary.size;
+  const scaleFactor = primary.scaleFactor || 1;
+  const sources = await desktopCapturer.getSources({
+    types: ["screen"],
+    thumbnailSize: {
+      width: Math.round(width * scaleFactor),
+      height: Math.round(height * scaleFactor),
+    },
+  });
+  if (!sources.length) throw new Error("Screen capture failed.");
+  const thumb = sources[0].thumbnail;
+  return {
+    nativeImage: thumb,
+    jpegBase64: thumb.toJPEG(72).toString("base64"),
+    width: thumb.getSize().width,
+    height: thumb.getSize().height,
+  };
+}
+
+async function askUserApproval(action, risk) {
+  const parent = dashboardWin && !dashboardWin.isDestroyed() ? dashboardWin : undefined;
+  const summary = [
+    `Action: ${action.type}`,
+    action.target ? `Target: ${action.target}` : "",
+    action.text ? `Text: ${action.text}` : "",
+    action.app ? `App: ${action.app}` : "",
+    action.url ? `URL: ${action.url}` : "",
+    action.reason ? `Reason: ${action.reason}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
+
+  const { response } = await dialog.showMessageBox(parent, {
+    type: "warning",
+    title: `SkyMate Approval (${String(risk || "action").toUpperCase()})`,
+    message: "Kya SkyMate yeh action execute kare?",
+    detail: summary,
+    buttons: ["Allow", "Cancel"],
+    defaultId: 1,
+    cancelId: 1,
+  });
+  return response === 0;
+}
+
+async function executeAction(action) {
+  switch (action.type) {
+    case "open_app":
+      await win.openApp(action.app);
+      return `Opened ${action.app}`;
+    case "open_url":
+      await win.openUrl(action.url);
+      return `Opened ${action.url}`;
+    case "click":
+    case "double_click":
+    case "right_click":
+    case "click_here":
+    case "double_click_here":
+    case "right_click_here":
+      await win.mouseAction(action);
+      return `${action.type} done`;
+    case "scroll":
+      await win.scrollScreen(action.direction, action.amount || 5);
+      return `Scrolled ${action.direction}`;
+    case "type_text":
+      await win.typeText(action.text);
+      return `Typed "${action.text.slice(0, 40)}"`;
+    case "press":
+    case "hotkey":
+      await win.sendKeys(action.keys);
+      return `Pressed ${action.keys}`;
+    case "show_desktop":
+      await win.showDesktop();
+      return "Toggled desktop";
+    case "screenshot": {
+      const wasBarVisible = barWin && !barWin.isDestroyed() && barWin.isVisible();
+      if (wasBarVisible) barWin.hide();
+      await new Promise((r) => setTimeout(r, 150));
+      const shot = await captureScreen();
+      if (wasBarVisible) barWin.show();
+      const savedPath = await win.saveScreenshot(shot.nativeImage);
+      return `Screenshot saved: ${savedPath}`;
+    }
+    case "wait":
+      await new Promise((r) => setTimeout(r, Math.min(4000, Math.max(100, Number(action.ms) || 600))));
+      return "Waited";
+    case "done":
+      return action.reply || "Done!";
+    default:
+      throw new Error(`Unknown action: ${action.type}`);
+  }
+}
+
+function stopTask() {
+  unregisterStopKey();
+  if (currentTaskAbort) {
+    currentTaskAbort.abort();
+    currentTaskAbort = null;
+  }
+  if (isRunning) {
+    isRunning = false;
+    addLog("system", "Task ruk gaya (Stopped).");
+    setStatus("idle", "Stopped");
+  }
+}
+
+async function runCommand(rawInput) {
+  const input = String(rawInput || "").trim();
+  if (!input) return { ok: false, message: "Empty command" };
+
+  if (/^(stop|ruko)$/i.test(input)) {
+    stopTask();
+    return { ok: true, message: "Stopped" };
+  }
+
+  if (isRunning) stopTask();
+  isRunning = true;
+  registerStopKey();
+  currentTaskAbort = new AbortController();
+  const { signal } = currentTaskAbort;
+
+  addLog("user", input);
+  setStatus("working", `Soch raha hoon: "${input}"`);
+
+  try {
+    // 1. Try fast offline local Hinglish commands first
+    const localActions = parseCommand(input);
+    if (localActions && localActions.length > 0) {
+      let prevType = null;
+      for (const action of localActions) {
+        if (signal.aborted) break;
+        // Skip focus yield if previous step just launched a new app
+        if (prevType !== "open_app" && prevType !== "open_url") {
+          await yieldFocusToActiveApp(action.type);
+        }
+        const result = await executeAction(action);
+        addLog("action", action.label || result);
+        setStatus("done", action.label || result);
+        prevType = action.type;
+        const delayMs = action.type === "open_app" || action.type === "open_url" ? 1400 : 300;
+        if (localActions.length > 1) {
+          await new Promise((r) => setTimeout(r, delayMs));
+        }
+      }
+      isRunning = false;
+      currentTaskAbort = null;
+      unregisterStopKey();
+      return { ok: true, mode: "local" };
+    }
+
+    // 2. Fall back to AI Vision Agent loop
+    const cfg = configStore.getPublic();
+    const apiKey = configStore.getApiKey(cfg.provider);
+    if (!apiKey) {
+      const msg = "Yeh local command nahi hai. Iske liye Connections mein Gemini/OpenRouter/OpenAI API key add karo.";
+      addLog("error", msg);
+      setStatus("error", msg);
+      isRunning = false;
+      currentTaskAbort = null;
+      unregisterStopKey();
+      return { ok: false, message: msg };
+    }
+
+    const history = [];
+    const maxSteps = 10;
+
+    for (let step = 1; step <= maxSteps; step++) {
+      if (signal.aborted) break;
+      setStatus("working", `Screen dekh raha hoon (step ${step}/${maxSteps})...`);
+
+      const shot = await captureScreen();
+      if (signal.aborted) break;
+
+      const action = await planNextAction({
+        provider: cfg.provider,
+        apiKey,
+        model: cfg.models[cfg.provider],
+        goal: input,
+        history,
+        imageBase64: shot.jpegBase64,
+        screenWidth: shot.width,
+        screenHeight: shot.height,
+        language: cfg.language,
+        signal,
+      });
+
+      const check = validateAiAction(action);
+      if (!check.valid) throw new Error(check.error);
+
+      if (action.type === "done") {
+        const reply = action.reply || "Kaam ho gaya!";
+        addLog("assistant", reply);
+        setStatus("done", reply);
+        break;
+      }
+
+      const approval = needsApproval(action, cfg.approvalMode);
+      if (approval.ask) {
+        setStatus("waiting", `Approval chahiye: ${approval.risk}`);
+        const allowed = await askUserApproval(action, approval.risk);
+        if (!allowed) {
+          addLog("system", "Action cancel kar diya gaya.");
+          setStatus("idle", "Cancelled");
+          break;
+        }
+      }
+
+      await yieldFocusToActiveApp(action.type);
+      const resText = await executeAction(action);
+      const summary = action.reply || resText;
+      history.push(`${action.type} -> ${summary}`);
+      addLog("action", summary);
+      setStatus("working", summary);
+      await new Promise((r) => setTimeout(r, 700));
+    }
+
+    isRunning = false;
+    currentTaskAbort = null;
+    unregisterStopKey();
+    return { ok: true, mode: "ai" };
+  } catch (err) {
+    isRunning = false;
+    currentTaskAbort = null;
+    unregisterStopKey();
+    if (err.name === "AbortError") {
+      return { ok: false, message: "Cancelled" };
+    }
+    const msg = err.message || String(err);
+    console.error("[SkyMate]", msg);
+    addLog("error", msg);
+    setStatus("error", msg);
+    return { ok: false, message: msg };
+  }
+}
+
+function startWakeWord() {
+  if (wakeProc || process.platform !== "win32") return;
+  const scriptPath = path.join(__dirname, "..", "scripts", "wake.ps1");
+  wakeProc = spawn(
+    "powershell.exe",
+    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath],
+    { windowsHide: true }
+  );
+  let buffer = "";
+  wakeProc.stdout.on("data", (chunk) => {
+    buffer += chunk.toString();
+    const lines = buffer.split(/\r?\n/);
+    buffer = lines.pop() || "";
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      try {
+        const msg = JSON.parse(line);
+        if (msg.event === "ready") {
+          addLog("system", '"Hey SkyMate" wake word active hai (local).');
+          emit("wake-status", { active: true });
+        } else if (msg.event === "heard") {
+          const text = msg.text || "";
+          addLog("system", `Heard: "${text}"`);
+          if (/^(hey|hi|hello|okay|ok)\s+(skymate|sky mate)$/i.test(text.trim())) {
+            const bar = createFloatingBar();
+            bar.show();
+            bar.focus();
+            bar.webContents.send("focus-input");
+            setStatus("listening", "Sun raha hoon...");
+          } else {
+            runCommand(text);
+          }
+        } else if (msg.event === "error") {
+          addLog("error", `Wake word error: ${msg.message}`);
+          emit("wake-status", { active: false, error: msg.message });
+        }
+      } catch {
+        // Ignore non-JSON lines
+      }
+    }
+  });
+  wakeProc.on("exit", () => {
+    wakeProc = null;
+    emit("wake-status", { active: false });
+  });
+}
+
+function stopWakeWord() {
+  if (wakeProc) {
+    wakeProc.kill();
+    wakeProc = null;
+    emit("wake-status", { active: false });
+  }
+}
+
+app.whenReady().then(() => {
+  configStore = createConfigStore(app.getPath("userData"), safeStorage);
+  createTray();
+  createDashboard();
+  createFloatingBar();
+
+  globalShortcut.register("CommandOrControl+Space", toggleFloatingBar);
+
+  if (configStore.getPublic().wakeWordEnabled) {
+    startWakeWord();
+  }
+
+  ipcMain.handle("get-config", () => configStore.getPublic());
+  ipcMain.handle("get-logs", () => activityLog);
+  ipcMain.handle("save-config", (_e, input) => {
+    const updated = configStore.saveSettings(input);
+    if (typeof input.wakeWordEnabled === "boolean") {
+      if (input.wakeWordEnabled) startWakeWord();
+      else stopWakeWord();
+    }
+    return updated;
+  });
+  ipcMain.handle("test-connection", async (_e, { provider, model }) => {
+    const cfg = configStore.getPublic();
+    const targetProvider = provider || cfg.provider;
+    const apiKey = configStore.getApiKey(targetProvider);
+    const targetModel = model || cfg.models[targetProvider];
+    return await testConnection({ provider: targetProvider, apiKey, model: targetModel });
+  });
+  ipcMain.handle("run-command", (_e, text) => runCommand(text));
+  ipcMain.handle("stop-task", () => {
+    stopTask();
+    return { ok: true };
+  });
+  ipcMain.handle("hide-bar", () => {
+    if (barWin && !barWin.isDestroyed()) barWin.hide();
+  });
+  ipcMain.handle("open-dashboard", () => createDashboard());
+});
+
+app.on("will-quit", () => {
+  globalShortcut.unregisterAll();
+  stopWakeWord();
+});
+
+app.on("window-all-closed", (e) => {
+  // Keep alive in tray on Windows
+  if (!app.isQuiting) e.preventDefault?.();
+});

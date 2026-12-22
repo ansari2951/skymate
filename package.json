@@ -1,0 +1,38 @@
+{
+  "name": "skymate",
+  "productName": "SkyMate",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Hindi, English & Hinglish desktop voice assistant for Windows",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test",
+    "dist:win": "electron-builder --win --x64 --publish never"
+  },
+  "build": {
+    "appId": "app.skymate.desktop",
+    "productName": "SkyMate",
+    "files": [
+      "src/**/*",
+      "scripts/**/*",
+      "assets/**/*",
+      "package.json"
+    ],
+    "icon": "assets/icon.png",
+    "win": {
+      "target": ["nsis", "zip"],
+      "asarUnpack": ["scripts/*.ps1"]
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "shortcutName": "SkyMate",
+      "uninstallDisplayName": "SkyMate"
+    }
+  },
+  "devDependencies": {
+    "electron": "^35.0.0",
+    "electron-builder": "^26.0.0"
+  }
+}

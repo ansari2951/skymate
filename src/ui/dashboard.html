@@ -1,0 +1,155 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>SkyMate</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="layout">
+    <aside class="sidebar">
+      <div class="brand">
+        <div class="brand-dot">S</div>
+        <div>
+          <h1>SkyMate</h1>
+          <small>Bolo. SkyMate kar dega.</small>
+        </div>
+      </div>
+
+      <button class="nav-btn active" data-tab="home">Home</button>
+      <button class="nav-btn" data-tab="connections">Connections</button>
+      <button class="nav-btn" data-tab="voice">Voice &amp; Wake</button>
+      <button class="nav-btn" data-tab="help">Commands</button>
+
+      <div class="shortcut-hint">
+        <div><kbd>Ctrl</kbd> + <kbd>Space</kbd> Floating bar</div>
+        <div style="margin-top:4px"><kbd>Esc</kbd> Stop task</div>
+      </div>
+    </aside>
+
+    <main class="main">
+      <!-- HOME -->
+      <section class="tab active" id="tab-home">
+        <h2>Home</h2>
+        <p class="subtitle">Hindi, English, ya Hinglish mein likho ya bolo. Local commands bina API key ke chalte hain.</p>
+
+        <div class="command-card">
+          <input id="cmd-input" type="text" placeholder="Example: Notepad kholo aur likho hello..." />
+          <button id="mic-btn" class="secondary" title="Voice input">Mic</button>
+          <button id="run-btn" class="primary">Run</button>
+          <button id="stop-btn" class="danger">Stop</button>
+        </div>
+
+        <div class="status-pill">
+          <span id="status-dot" class="dot"></span>
+          <span id="status-text">Ready</span>
+        </div>
+
+        <div class="chips">
+          <button class="chip" data-cmd="Notepad kholo">Notepad kholo</button>
+          <button class="chip" data-cmd="YouTube kholo">YouTube kholo</button>
+          <button class="chip" data-cmd="YouTube pe lofi music search karo">YouTube search</button>
+          <button class="chip" data-cmd="Screenshot lo">Screenshot lo</button>
+          <button class="chip" data-cmd="Desktop dikhao">Desktop dikhao</button>
+          <button class="chip" data-cmd="Neeche scroll karo">Neeche scroll karo</button>
+        </div>
+
+        <h3 style="font-size:14px;color:var(--muted);margin:14px 0 8px">Activity Log</h3>
+        <div id="log-box" class="log-box">
+          <div class="log-entry">SkyMate ready hai. Koi command try karo!</div>
+        </div>
+      </section>
+
+      <!-- CONNECTIONS -->
+      <section class="tab" id="tab-connections">
+        <h2>Connections</h2>
+        <p class="subtitle">AI vision control ke liye apni API key add karo. Key Windows OS encryption (DPAPI) se secure store hoti hai.</p>
+
+        <div class="form-card">
+          <label>
+            AI Provider
+            <select id="provider-select">
+              <option value="gemini">Google Gemini (Recommended)</option>
+              <option value="openrouter">OpenRouter</option>
+              <option value="openai">OpenAI</option>
+            </select>
+          </label>
+
+          <label>
+            Model
+            <input id="model-input" type="text" placeholder="gemini-2.5-flash" />
+          </label>
+
+          <label>
+            API Key <span id="key-state" class="note"></span>
+            <input id="key-input" type="password" placeholder="Paste API key (blank chhodo agar change nahi karna)" />
+          </label>
+
+          <label>
+            Approval Mode (Safety)
+            <select id="approval-select">
+              <option value="matters">Ask when it matters (Recommended — pay/delete/send/run)</option>
+              <option value="all">Ask before every AI action</option>
+              <option value="never">Hands-free (no confirmation popups)</option>
+            </select>
+          </label>
+
+          <div class="row">
+            <button id="save-conn-btn" class="primary">Save Settings</button>
+            <button id="test-conn-btn" class="secondary">Test Connection</button>
+            <button id="clear-key-btn" class="danger">Remove Key</button>
+          </div>
+          <div id="conn-msg" class="note"></div>
+        </div>
+      </section>
+
+      <!-- VOICE -->
+      <section class="tab" id="tab-voice">
+        <h2>Voice &amp; Wake Word</h2>
+        <p class="subtitle">"Hey SkyMate" Windows local speech recognition se chalta hai — koi audio internet pe nahi jaata.</p>
+
+        <div class="form-card">
+          <div class="toggle-row">
+            <div>
+              <strong>Enable "Hey SkyMate" Wake Word (Windows)</strong>
+              <div class="note">Background mein locally sunta hai. Bolne par floating bar khulega.</div>
+            </div>
+            <input id="wake-toggle" type="checkbox" style="width:18px;height:18px" />
+          </div>
+
+          <label>
+            Reply Language
+            <select id="lang-select">
+              <option value="hinglish">Hinglish (Latin letters)</option>
+              <option value="english">English</option>
+              <option value="hindi">Hindi</option>
+            </select>
+          </label>
+
+          <div id="wake-status" class="note">Wake word status: Off</div>
+          <div class="row">
+            <button id="save-voice-btn" class="primary">Save Voice Settings</button>
+          </div>
+        </div>
+      </section>
+
+      <!-- HELP -->
+      <section class="tab" id="tab-help">
+        <h2>Local Commands (No API Key Needed)</h2>
+        <p class="subtitle">Yeh commands offline turant kaam karte hain. Aur complex tasks ke liye API key add karo.</p>
+
+        <div class="form-card" style="max-width:680px">
+          <div class="note"><strong>Apps:</strong> "Notepad kholo", "Chrome kholo", "Calculator kholo", "Settings kholo", "Explorer kholo"</div>
+          <div class="note"><strong>Sites &amp; Search:</strong> "YouTube kholo", "YouTube pe lofi music search karo", "Google pe weather search karo", "GitHub kholo"</div>
+          <div class="note"><strong>Tabs &amp; Scroll:</strong> "Naya tab", "Agla tab", "Pichla tab", "Tab band karo", "Neeche scroll karo", "Upar scroll karo"</div>
+          <div class="note"><strong>Chained:</strong> "Notepad kholo aur likho meeting at 10am"</div>
+          <div class="note"><strong>System:</strong> "Screenshot lo" (saves in <code>Pictures/SkyMate</code>), "Desktop dikhao", "Volume badhao", "Mute karo"</div>
+          <div class="note"><strong>Editing:</strong> "Copy karo", "Paste karo", "Undo karo", "Save karo", "Likho &lt;text&gt;"</div>
+        </div>
+      </section>
+    </main>
+  </div>
+
+  <script src="dashboard.js"></script>
+</body>
+</html>
