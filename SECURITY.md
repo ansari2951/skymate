@@ -4,7 +4,7 @@ SkyMate can view your screen (when using AI mode) and control mouse, keyboard, a
 
 ## Reporting a Vulnerability
 
-If you discover a security issue, please **do not open a public issue** with exploit details. Instead, use **GitHub Security Advisories** (private vulnerability reporting) in this repository, or contact the maintainer privately.
+If you discover a security issue, please **do not open a public issue** with exploit details. Instead, use **GitHub Security Advisories** (private vulnerability reporting) in this repository, or message privately on [LinkedIn](https://www.linkedin.com/in/faizan-seo-outreach/).
 
 ## How SkyMate Protects You
 

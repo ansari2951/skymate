@@ -1,6 +1,6 @@
-# Builds SkyMate for Windows (NSIS installer + portable ZIP) and attaches them to a GitHub Release.
-# Push a version tag like v0.2.0, or trigger manually from the Actions tab.
-name: Release Windows
+# Builds SkyMate for Windows, macOS, and Linux and publishes to GitHub Releases.
+# Push a version tag like v0.5.0, or trigger manually from the Actions tab.
+name: Release Multi-OS
 
 on:
   push:
@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag, e.g. v0.2.0"
+        description: "Release tag, e.g. v0.5.0"
         required: true
 
 permissions:
@@ -18,41 +18,16 @@ env:
   TAG: ${{ github.event.inputs.tag || github.ref_name }}
 
 jobs:
-  build-windows:
-    runs-on: windows-latest
+  prepare:
+    runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
         with:
           ref: ${{ env.TAG }}
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
-        with:
-          node-version: 22
-          cache: npm
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Run unit tests
-        run: npm test
-
-      - name: Build Windows installer and portable ZIP
-        run: npx electron-builder --win --x64 --publish never
-
-      - name: Prepare stable download filenames
-        shell: bash
-        run: |
-          cd dist
-          cp SkyMate-Setup-*.exe SkyMate-Windows-Setup.exe 2>/dev/null || cp "SkyMate Setup "*.exe SkyMate-Windows-Setup.exe
-          cp SkyMate-*.zip SkyMate-Windows-Portable.zip 2>/dev/null || true
-          ls -la
-
-      - name: Publish GitHub Release
-        shell: bash
+      - name: Create release if missing
         env:
           GH_TOKEN: ${{ github.token }}
+        shell: bash
         run: |
           if ! gh release view "$TAG" >/dev/null 2>&1; then
             if [ -f "releases/$TAG.md" ]; then
@@ -61,5 +36,73 @@ jobs:
               gh release create "$TAG" --verify-tag --title "SkyMate $TAG" --generate-notes
             fi
           fi
-          gh release upload "$TAG" --clobber dist/*.exe dist/*.zip dist/latest.yml 2>/dev/null || \
-          gh release upload "$TAG" --clobber dist/*.exe dist/*.zip
+
+  windows:
+    needs: prepare
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm test
+      - run: npx electron-builder --win --x64 --publish never
+      - name: Upload Windows artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          cp "SkyMate Setup "*.exe SkyMate-Windows-Setup.exe 2>/dev/null || cp SkyMate-*.exe SkyMate-Windows-Setup.exe 2>/dev/null || true
+          cp SkyMate-*.zip SkyMate-Windows-Portable.zip 2>/dev/null || true
+          gh release upload "$TAG" --clobber *.exe *.zip
+
+  macos:
+    needs: prepare
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build macOS DMG & ZIP (ad-hoc signed)
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: "false"
+        run: npx electron-builder --mac dmg zip --arm64 --publish never -c.mac.identity=-
+      - name: Upload macOS artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          cp SkyMate-*.dmg SkyMate-Mac-AppleSilicon.dmg 2>/dev/null || true
+          gh release upload "$TAG" --clobber *.dmg *.zip
+
+  linux:
+    needs: prepare
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx electron-builder --linux AppImage --x64 --publish never
+      - name: Upload Linux artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd dist
+          gh release upload "$TAG" --clobber *.AppImage

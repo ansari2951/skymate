@@ -4,9 +4,10 @@
 
 <br /><br />
 
-[![Release](https://img.shields.io/badge/release-v0.2.0-52c7a4?style=flat-square)](releases/v0.2.0.md)
-[![OS](https://img.shields.io/badge/OS-Windows%2010%2F11%20x64-2563eb?style=flat-square)](#download)
+[![Release](https://img.shields.io/badge/release-v0.5.0-52c7a4?style=flat-square)](releases/v0.5.0.md)
+[![OS](https://img.shields.io/badge/OS-Windows%20%7C%20macOS%20%7C%20Linux-2563eb?style=flat-square)](#download--releases)
 [![Electron](https://img.shields.io/badge/Electron-35-47848F?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.org/)
+[![LinkedIn](https://img.shields.io/badge/Connect-LinkedIn-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/faizan-seo-outreach/)
 [![License: MIT](https://img.shields.io/badge/license-MIT-475569?style=flat-square)](LICENSE)
 
 </div>
@@ -103,6 +104,6 @@ See [TESTING.md](TESTING.md) for automated test details and manual verification 
 
 <div align="center">
 
-**Built with SkyMate · Released under the [MIT License](LICENSE)**
+**Built by [Faizan (LinkedIn)](https://www.linkedin.com/in/faizan-seo-outreach/) · Released under the [MIT License](LICENSE)**
 
 </div>

@@ -8,9 +8,11 @@ const { extractJson } = require("../src/ai");
 const { createContextMemory } = require("../src/context-memory");
 const { compareVersions, checkForUpdates } = require("../src/updates");
 const { createDoubleSpaceDetector } = require("../src/double-space");
-const { buildGeminiLiveUrl, buildSetupPayload } = require("../src/realtime");
+const { buildGeminiLiveUrl, buildSetupPayload, buildAudioChunkPayload } = require("../src/realtime");
 const { providerIds, listPublicProviders, validateApiKeyFormat } = require("../src/providers");
 const { getPlatformController } = require("../src/platforms");
+const { findBestControl } = require("../src/accessibility");
+const { extractTextFromImage } = require("../src/ocr");
 
 test("local Hinglish commands parse correctly", () => {
   assert.deepEqual(parseCommand("Notepad kholo")[0].type, "open_app");
@@ -184,4 +186,21 @@ test("platform adapter selector resolves Windows controller", () => {
   const win = getPlatformController("win32");
   assert.equal(typeof win.openApp, "function");
   assert.equal(typeof win.arrangeWindow, "function");
+});
+
+test("accessibility finder matches exact and partial button names", () => {
+  const controls = [
+    { name: "Cancel", role: "button", x: 100, y: 200 },
+    { name: "Save Changes", role: "button", x: 250, y: 200 },
+  ];
+  assert.equal(findBestControl(controls, "cancel").x, 100);
+  assert.equal(findBestControl(controls, "save").x, 250);
+  assert.equal(findBestControl(controls, "missing"), null);
+});
+
+test("realtime audio payload and OCR module export cleanly", () => {
+  const audioPayload = buildAudioChunkPayload("AAECAw==");
+  assert.equal(audioPayload.realtimeInput.mediaChunks[0].data, "AAECAw==");
+  assert.equal(audioPayload.realtimeInput.mediaChunks[0].mimeType, "audio/pcm;rate=16000");
+  assert.equal(typeof extractTextFromImage, "function");
 });

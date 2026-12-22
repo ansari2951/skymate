@@ -1,14 +1,17 @@
 {
   "name": "skymate",
   "productName": "SkyMate",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
-  "description": "Hindi, English & Hinglish desktop voice assistant for Windows",
+  "description": "Just say Hey SkyMate. Open-source desktop voice assistant for Windows, macOS, and Linux in Roman Urdu, Hinglish, Hindi & English.",
   "main": "src/main.js",
+  "homepage": "https://www.linkedin.com/in/faizan-seo-outreach/",
   "scripts": {
     "start": "electron .",
     "test": "node --test",
-    "dist:win": "electron-builder --win --x64 --publish never"
+    "dist:win": "electron-builder --win --x64 --publish never",
+    "dist:mac": "electron-builder --mac --arm64 --publish never",
+    "dist:linux": "electron-builder --linux AppImage --x64 --publish never"
   },
   "build": {
     "appId": "app.skymate.desktop",
@@ -23,6 +26,19 @@
     "win": {
       "target": ["nsis", "zip"],
       "asarUnpack": ["scripts/*.ps1"]
+    },
+    "mac": {
+      "target": ["dmg", "zip"],
+      "hardenedRuntime": true,
+      "entitlements": "packaging/entitlements.mac.plist",
+      "entitlementsInherit": "packaging/entitlements.mac.plist",
+      "extendInfo": {
+        "NSMicrophoneUsageDescription": "SkyMate listens while voice control is active."
+      }
+    },
+    "linux": {
+      "target": ["AppImage"],
+      "category": "Utility"
     },
     "nsis": {
       "oneClick": true,
