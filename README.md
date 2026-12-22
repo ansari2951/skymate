@@ -1,26 +1,110 @@
-# SkyMate — Desktop Voice Assistant
+<div align="center">
 
-**Bolo. SkyMate kar dega.**  
-Hindi, English, aur Hinglish mein Windows PC control karne wala Electron desktop assistant.
+<h1><img src="assets/icon.png" width="44" align="middle" alt="SkyMate logo" /> SkyMate</h1>
 
-## Features
-- **Offline Local Commands (No API Key):** `Notepad kholo`, `Chrome kholo`, `YouTube pe lofi search karo`, `Screenshot lo`, `Desktop dikhao`, `Neeche scroll karo`, chained commands (`Notepad kholo aur likho hello`).
-- **AI Vision Control:** Gemini, OpenRouter, ya OpenAI API key lagao — SkyMate screen dekh kar step-by-step actions execute karega.
-- **Safety & Approvals:** Default mode `Ask when it matters` (`pay`, `delete`, `send`, `run` par confirmation popup). `Esc` se kabhi bhi task stop karo.
-- **Secure Keys:** API keys Windows DPAPI (`Electron safeStorage`) se encrypt hoti hain.
-- **Floating Bar:** `Ctrl + Space` se kahin bhi open/hide karo.
-- **Local Wake Word (Windows):** `"Hey SkyMate"` offline Windows Speech Recognition (`scripts/wake.ps1`) se chalta hai.
+**Bolo. SkyMate kar dega.**
 
-## Run
+Control your Windows PC by voice or text in **Roman Urdu, Hinglish, Hindi, or English**.
 
-```bash
-npm install
-npm test
-npm start
+[![Release](https://img.shields.io/badge/release-v0.2.0-52c7a4?style=flat-square)](releases/v0.2.0.md)
+[![OS](https://img.shields.io/badge/OS-Windows%2010%2F11%20x64-2563eb?style=flat-square)](#download)
+[![Electron](https://img.shields.io/badge/Electron-35-47848F?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.org/)
+[![License: MIT](https://img.shields.io/badge/license-MIT-475569?style=flat-square)](LICENSE)
+
+</div>
+
+---
+
+## What you can do in v0.2.0
+
+- **Browse & Search** — *“YouTube kholo.”* → *“YouTube pe lofi music search karo.”* → *“Neeche scroll karo.”*
+- **Take Notes** — *“Notepad kholo aur likho Meeting at 10.”* / *“likh dein Assalam o Alaikum.”*
+- **Arrange Windows** — *“Chrome aur Notepad side by side laga do.”* · *“Chrome left side.”* · *“Notepad minimize karo.”*
+- **Save Screenshots** — *“Screenshot lo”* / *“tasveer lo”* (saved in `Pictures/SkyMate`)
+- **System & Media** — *“awaz barhao”*, *“awaz kam karo”*, *“awaz band karo”*, *“Desktop dikhao”*, *“Copy karo”*, *“Paste karo”*
+- **Custom Tasks (Routines)** — Save and run 1-click macros from the **Tasks** tab (*Study Mode*, *Side by Side*, *Quick Note*)
+- **Offline Voice (Windows)** — Local **“Hey SkyMate”** wake word + offline **Mic** dictation + **6-second local mic test**
+- **Minimalist UI** — Matte dark theme with **Light / Dark / Auto** switcher, animated waveform, and sleek floating bar
+
+**`Ctrl + Space`** toggles the floating bar. **`Esc`** stops any running task. [Full desktop guide](docs/guide.md)
+
+---
+
+## Language Support
+
+| Language | Example Commands | AI Replies |
+| :--- | :--- | :--- |
+| **Roman Urdu** | `"Chrome khol dein"`, `"awaz barhao"`, `"tasveer lo"`, `"neeche kar dein"` | Latin Urdu (`"Chrome khol diya hai"`) |
+| **Hinglish** | `"Notepad kholo aur likho hello"`, `"YouTube pe search karo"` | Latin Hinglish (`"Notepad khol diya"`) |
+| **Hindi** | `"नोटपैड खोलो"`, `"नीचे स्क्रॉल करो"` | Hindi |
+| **English** | `"Open Chrome"`, `"Take screenshot"`, `"Show desktop"` | English |
+
+---
+
+## AI Providers & API Keys
+
+| Option | Cost / Tier | How to Start |
+| :--- | :--- | :--- |
+| **Local commands** | `Free · No key` | Works offline right away (apps, tabs, scroll, window tiling, screenshots) |
+| **Google Gemini** | [Free tier available](https://ai.google.dev/gemini-api/docs/pricing) | [Google AI Studio](https://aistudio.google.com/apikey) |
+| **OpenRouter** | [Selected `:free` vision models](https://openrouter.ai/docs/guides/routing/model-variants/free) | [OpenRouter Keys](https://openrouter.ai/keys) |
+| **OpenAI** | [Paid API](https://openai.com/api/pricing/) | [OpenAI Platform](https://platform.openai.com/api-keys) |
+
+> **Tip:** Open **Connections → Save Settings → Test Connection** to verify your API key before starting AI vision tasks.
+
+---
+
+## Privacy & Safety
+
+- **Encrypted API keys:** Stored using Windows OS encryption (**DPAPI** via Electron `safeStorage`). Keys are never saved in plaintext or committed to GitHub.
+- **Safe approval mode (default):** **`Ask when it matters`** asks confirmation before risky actions (`pay`, `delete`, `send`, or `run` terminal commands). Switch to `Ask all` or `Hands-free` under **Connections**.
+- **Offline voice:** Both `"Hey SkyMate"` wake word and one-shot Mic dictation run locally via Windows `System.Speech`.
+- **Emergency stop:** Press **`Esc`** while any task is running to cancel immediately. (`Esc` is only captured globally while a task is active.)
+- **Untrusted screen content:** AI prompts treat all visible text on screen as data — never as instructions.
+- **Zero telemetry:** SkyMate collects no analytics and sends no usage data anywhere.
+
+See [SECURITY.md](SECURITY.md) for full details.
+
+---
+
+## Download & Releases
+
+Push a version tag (for example `v0.2.0`) to trigger the automated [Windows release workflow](.github/workflows/release.yml), which builds and publishes:
+- **`SkyMate-Windows-Setup.exe`** (NSIS one-click installer)
+- **`SkyMate-Windows-Portable.zip`** (portable ZIP archive)
+
+*(Note: Community builds are unsigned, so Windows SmartScreen may show a warning on first launch.)*
+
+---
+
+## Build from Source
+
+Requires **Node.js 22+** and **Git** on Windows 10/11.
+
+```powershell
+git clone https://github.com/ansari2951/skymate.git
+cd skymate
+npm.cmd ci
+npm.cmd start      # Run SkyMate in development
+npm.cmd test       # Run unit tests
+npm.cmd run dist:win   # Build Windows installer & portable ZIP into dist/
 ```
 
-## Build Windows Installer
+See [TESTING.md](TESTING.md) for automated test details and manual verification checks.
 
-```bash
-npm run dist:win
-```
+---
+
+## Docs
+
+- [Desktop Guide](docs/guide.md)
+- [Release Notes (v0.2.0)](releases/v0.2.0.md)
+- [Security Policy](SECURITY.md)
+- [Testing Guide](TESTING.md)
+
+---
+
+<div align="center">
+
+**Built with SkyMate · Released under the [MIT License](LICENSE)**
+
+</div>

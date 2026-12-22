@@ -1,0 +1,65 @@
+# Builds SkyMate for Windows (NSIS installer + portable ZIP) and attaches them to a GitHub Release.
+# Push a version tag like v0.2.0, or trigger manually from the Actions tab.
+name: Release Windows
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag, e.g. v0.2.0"
+        required: true
+
+permissions:
+  contents: write
+
+env:
+  TAG: ${{ github.event.inputs.tag || github.ref_name }}
+
+jobs:
+  build-windows:
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ env.TAG }}
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run unit tests
+        run: npm test
+
+      - name: Build Windows installer and portable ZIP
+        run: npx electron-builder --win --x64 --publish never
+
+      - name: Prepare stable download filenames
+        shell: bash
+        run: |
+          cd dist
+          cp SkyMate-Setup-*.exe SkyMate-Windows-Setup.exe 2>/dev/null || cp "SkyMate Setup "*.exe SkyMate-Windows-Setup.exe
+          cp SkyMate-*.zip SkyMate-Windows-Portable.zip 2>/dev/null || true
+          ls -la
+
+      - name: Publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if ! gh release view "$TAG" >/dev/null 2>&1; then
+            if [ -f "releases/$TAG.md" ]; then
+              gh release create "$TAG" --verify-tag --title "SkyMate $TAG" --notes-file "releases/$TAG.md"
+            else
+              gh release create "$TAG" --verify-tag --title "SkyMate $TAG" --generate-notes
+            fi
+          fi
+          gh release upload "$TAG" --clobber dist/*.exe dist/*.zip dist/latest.yml 2>/dev/null || \
+          gh release upload "$TAG" --clobber dist/*.exe dist/*.zip
