@@ -1,10 +1,8 @@
 <div align="center">
 
-<h1><img src="assets/icon.png" width="44" align="middle" alt="SkyMate logo" /> SkyMate</h1>
+<img src="media/skymate-banner.svg" width="840" alt="SkyMate — Bolo. SkyMate kar dega." />
 
-**Bolo. SkyMate kar dega.**
-
-Control your Windows PC by voice or text in **Roman Urdu, Hinglish, Hindi, or English**.
+<br /><br />
 
 [![Release](https://img.shields.io/badge/release-v0.2.0-52c7a4?style=flat-square)](releases/v0.2.0.md)
 [![OS](https://img.shields.io/badge/OS-Windows%2010%2F11%20x64-2563eb?style=flat-square)](#download)

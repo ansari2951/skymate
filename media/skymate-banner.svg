@@ -1,0 +1,57 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="300" viewBox="0 0 960 300" fill="none">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="960" y2="300" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#0f1116"/>
+      <stop offset="1" stop-color="#141920"/>
+    </linearGradient>
+    <linearGradient id="accent" x1="0" y1="0" x2="1" y2="1">
+      <stop stop-color="#60a5fa"/>
+      <stop offset="1" stop-color="#52c7a4"/>
+    </linearGradient>
+  </defs>
+
+  <rect width="960" height="300" rx="20" fill="url(#bg)"/>
+  <rect x="0.75" y="0.75" width="958.5" height="298.5" rx="19.25" stroke="#262c36" stroke-width="1.5"/>
+
+  <!-- Subtle glow -->
+  <circle cx="480" cy="110" r="140" fill="#52c7a4" opacity="0.06"/>
+
+  <!-- SkyMate Geometric Logo -->
+  <g transform="translate(360, 44)">
+    <path d="M24 2L45 40H33.5L24 23L14.5 40H3L24 2Z" fill="url(#accent)"/>
+    <circle cx="24" cy="36.5" r="3" fill="url(#accent)"/>
+  </g>
+
+  <!-- Title -->
+  <text x="424" y="84" fill="#f4f4f6" font-family="Segoe UI, Arial, sans-serif" font-size="44" font-weight="700" letter-spacing="-1">SkyMate</text>
+  <text x="480" y="120" text-anchor="middle" fill="#9ba3b4" font-family="Segoe UI, Arial, sans-serif" font-size="18" font-weight="500">Bolo. SkyMate kar dega. · Roman Urdu · Hinglish · Hindi · English</text>
+
+  <!-- Floating Bar Preview -->
+  <g transform="translate(150, 168)">
+    <rect width="660" height="68" rx="18" fill="#111318" stroke="#2e3440" stroke-width="1.5"/>
+    <!-- Mini Logo -->
+    <path d="M32 20L45 46H38L32 34L26 46H19L32 20Z" fill="url(#accent)"/>
+    <!-- Cyan Waveform -->
+    <g fill="#52c7a4" transform="translate(64, 18)">
+      <rect x="0" y="11" width="4" height="10" rx="2"/>
+      <rect x="8" y="6" width="4" height="20" rx="2"/>
+      <rect x="16" y="2" width="4" height="28" rx="2"/>
+      <rect x="24" y="7" width="4" height="18" rx="2"/>
+      <rect x="32" y="11" width="4" height="10" rx="2"/>
+    </g>
+    <!-- Command Text -->
+    <text x="118" y="40" fill="#f4f4f6" font-family="Segoe UI, Arial, sans-serif" font-size="21" font-weight="700">Hey SkyMate, Chrome kholo.</text>
+    <!-- Step Progress Dots -->
+    <g transform="translate(534, 31)">
+      <rect x="0" y="0" width="16" height="6" rx="3" fill="#52c7a4"/>
+      <rect x="22" y="0" width="12" height="6" rx="3" fill="#2f3542"/>
+      <rect x="40" y="0" width="12" height="6" rx="3" fill="#2f3542"/>
+      <rect x="58" y="0" width="12" height="6" rx="3" fill="#2f3542"/>
+      <rect x="76" y="0" width="12" height="6" rx="3" fill="#2f3542"/>
+      <rect x="94" y="0" width="12" height="6" rx="3" fill="#2f3542"/>
+    </g>
+  </g>
+
+  <!-- Subtle bottom badges -->
+  <text x="480" y="272" text-anchor="middle" fill="#687080" font-family="Segoe UI, Arial, sans-serif" font-size="13">Offline Wake Word · Local Mic Dictation · Spoken Replies (TTS) · Gemini / OpenRouter / OpenAI Vision</text>
+</svg>
