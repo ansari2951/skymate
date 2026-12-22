@@ -46,8 +46,8 @@ function addLog(kind, text) {
   emit("log", entry);
 }
 
-function setStatus(state, message) {
-  emit("status", { state, message, running: isRunning });
+function setStatus(state, message, extra = {}) {
+  emit("status", { state, message, running: isRunning, ...extra });
 }
 
 function getAppIcon() {
@@ -108,13 +108,13 @@ function createDashboard() {
     return;
   }
   dashboardWin = new BrowserWindow({
-    width: 920,
-    height: 640,
-    minWidth: 760,
-    minHeight: 520,
+    width: 980,
+    height: 670,
+    minWidth: 800,
+    minHeight: 540,
     title: "SkyMate — Desktop Assistant",
     icon: getAppIcon(),
-    backgroundColor: "#0e1117",
+    backgroundColor: "#141417",
     webPreferences: {
       preload: path.join(__dirname, "preload.js"),
       contextIsolation: true,
@@ -134,10 +134,10 @@ function createFloatingBar() {
   if (barWin && !barWin.isDestroyed()) return barWin;
   const display = screen.getPrimaryDisplay().workAreaSize;
   barWin = new BrowserWindow({
-    width: 560,
-    height: 112,
-    x: Math.round((display.width - 560) / 2),
-    y: 42,
+    width: 600,
+    height: 76,
+    x: Math.round((display.width - 600) / 2),
+    y: 28,
     frame: false,
     transparent: true,
     alwaysOnTop: true,
@@ -261,6 +261,9 @@ async function executeAction(action) {
     case "show_desktop":
       await win.showDesktop();
       return "Toggled desktop";
+    case "arrange_window":
+      await win.arrangeWindow(action);
+      return action.label || "Window arranged";
     case "screenshot": {
       const wasBarVisible = barWin && !barWin.isDestroyed() && barWin.isVisible();
       if (wasBarVisible) barWin.hide();
@@ -316,7 +319,9 @@ async function runCommand(rawInput) {
     const localActions = parseCommand(input);
     if (localActions && localActions.length > 0) {
       let prevType = null;
-      for (const action of localActions) {
+      const total = localActions.length;
+      for (let i = 0; i < total; i++) {
+        const action = localActions[i];
         if (signal.aborted) break;
         // Skip focus yield if previous step just launched a new app
         if (prevType !== "open_app" && prevType !== "open_url") {
@@ -324,10 +329,10 @@ async function runCommand(rawInput) {
         }
         const result = await executeAction(action);
         addLog("action", action.label || result);
-        setStatus("done", action.label || result);
+        setStatus("done", action.label || result, { step: i + 1, totalSteps: total });
         prevType = action.type;
         const delayMs = action.type === "open_app" || action.type === "open_url" ? 1400 : 300;
-        if (localActions.length > 1) {
+        if (total > 1) {
           await new Promise((r) => setTimeout(r, delayMs));
         }
       }
@@ -355,7 +360,7 @@ async function runCommand(rawInput) {
 
     for (let step = 1; step <= maxSteps; step++) {
       if (signal.aborted) break;
-      setStatus("working", `Screen dekh raha hoon (step ${step}/${maxSteps})...`);
+      setStatus("working", `Screen dekh raha hoon (step ${step}/${maxSteps})...`, { step, totalSteps: maxSteps });
 
       const shot = await captureScreen();
       if (signal.aborted) break;
@@ -491,12 +496,26 @@ app.whenReady().then(() => {
 
   ipcMain.handle("get-config", () => configStore.getPublic());
   ipcMain.handle("get-logs", () => activityLog);
+  ipcMain.handle("clear-logs", () => {
+    activityLog.length = 0;
+    emit("logs-cleared", {});
+    return { ok: true };
+  });
   ipcMain.handle("save-config", (_e, input) => {
     const updated = configStore.saveSettings(input);
     if (typeof input.wakeWordEnabled === "boolean") {
       if (input.wakeWordEnabled) startWakeWord();
       else stopWakeWord();
     }
+    if (typeof input.floatingBarEnabled === "boolean") {
+      const bar = createFloatingBar();
+      if (input.floatingBarEnabled) {
+        bar.showInactive();
+      } else {
+        bar.hide();
+      }
+    }
+    emit("config-updated", updated);
     return updated;
   });
   ipcMain.handle("test-connection", async (_e, { provider, model }) => {

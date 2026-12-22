@@ -5,6 +5,13 @@
 const fs = require("node:fs");
 const path = require("node:path");
 
+const defaultTasks = [
+  { id: "study", name: "Study Mode", command: "Notepad kholo aur YouTube pe lofi music search karo" },
+  { id: "work", name: "Side by Side", command: "Chrome aur Notepad side by side laga do" },
+  { id: "note", name: "Quick Note", command: "Notepad kholo aur likho Today's notes:" },
+  { id: "snap", name: "Take Screenshot", command: "Screenshot lo" },
+];
+
 const defaults = {
   provider: "gemini",
   models: {
@@ -14,7 +21,10 @@ const defaults = {
   },
   approvalMode: "matters", // "all" | "matters" | "never"
   language: "hinglish",    // "hinglish" | "roman_urdu" | "english" | "hindi"
+  theme: "dark",           // "dark" | "light" | "auto"
+  floatingBarEnabled: true,
   wakeWordEnabled: false,
+  tasks: defaultTasks,
   secrets: {},
 };
 
@@ -28,6 +38,7 @@ function createConfigStore(userDataDir, safeStorage) {
         ...defaults,
         ...parsed,
         models: { ...defaults.models, ...(parsed.models || {}) },
+        tasks: Array.isArray(parsed.tasks) ? parsed.tasks : structuredClone(defaultTasks),
         secrets: { ...(parsed.secrets || {}) },
       };
     } catch {
@@ -47,7 +58,10 @@ function createConfigStore(userDataDir, safeStorage) {
       models: cfg.models,
       approvalMode: cfg.approvalMode,
       language: cfg.language,
+      theme: cfg.theme || "dark",
+      floatingBarEnabled: cfg.floatingBarEnabled !== false,
       wakeWordEnabled: Boolean(cfg.wakeWordEnabled),
+      tasks: cfg.tasks || defaultTasks,
       keysSaved: {
         gemini: Boolean(cfg.secrets.gemini),
         openrouter: Boolean(cfg.secrets.openrouter),
@@ -92,6 +106,21 @@ function createConfigStore(userDataDir, safeStorage) {
     }
     if (input.language && ["hinglish", "roman_urdu", "english", "hindi"].includes(input.language)) {
       cfg.language = input.language;
+    }
+    if (input.theme && ["dark", "light", "auto"].includes(input.theme)) {
+      cfg.theme = input.theme;
+    }
+    if (typeof input.floatingBarEnabled === "boolean") {
+      cfg.floatingBarEnabled = input.floatingBarEnabled;
+    }
+    if (Array.isArray(input.tasks)) {
+      cfg.tasks = input.tasks
+        .filter((t) => t && typeof t.name === "string" && typeof t.command === "string" && t.name.trim() && t.command.trim())
+        .map((t) => ({
+          id: String(t.id || Date.now() + "-" + Math.random().toString(36).slice(2, 6)),
+          name: t.name.trim().slice(0, 60),
+          command: t.command.trim().slice(0, 300),
+        }));
     }
     if (typeof input.wakeWordEnabled === "boolean") {
       cfg.wakeWordEnabled = input.wakeWordEnabled;

@@ -103,7 +103,8 @@ const joiner = /,?\s+(?:aur phir|aur fir|and then|uske baad|iske baad|aur|and|ph
 function splitCommand(input) {
   const cleaned = String(input || "").trim().replace(wakePrefix, "");
   if (!cleaned) return [];
-  if (/^(?:type|likho|लिखो|type karo)\s+/i.test(cleaned)) return [cleaned];
+  if (/^(?:type|likho|likh dein|likh do|लिखो|type karo)\s+/i.test(cleaned)) return [cleaned];
+  if (/side\s*by\s*side/i.test(cleaned)) return [cleaned];
 
   const parts = [];
   let remaining = cleaned;
@@ -185,6 +186,47 @@ function parseSingle(raw) {
         label: `Google pe "${q}" search kar raha hoon`,
       };
     }
+  }
+
+  // Window arrangement: "Chrome aur Notepad side by side laga do"
+  const sideBySide = /^([a-z0-9 ]+?)\s+(?:aur|and)\s+([a-z0-9 ]+?)\s+(?:ko\s+)?side\s*by\s*side(?:\s+(?:laga do|laga dein|rakh do|karo|set karo))?$/i.exec(clean);
+  if (sideBySide) {
+    const a = sideBySide[1].trim();
+    const b = sideBySide[2].trim();
+    return {
+      type: "arrange_window",
+      op: "side_by_side",
+      target: a,
+      secondTarget: b,
+      label: `${a} aur ${b} side by side laga diya`,
+    };
+  }
+
+  // "Chrome ko left side mein laga do" / "Notepad right side"
+  const snapSide = /^([a-z0-9 ]+?)\s+(?:ko\s+)?(left|right)(?:\s+side)?(?:\s+(?:mein|me|par|pe))?(?:\s+(?:laga do|laga dein|rakh do|move karo|snap karo|karo))?$/i.exec(clean);
+  if (snapSide && !["click", "left", "right"].includes(snapSide[1].trim())) {
+    const target = snapSide[1].trim();
+    const side = snapSide[2].toLowerCase();
+    return {
+      type: "arrange_window",
+      op: side,
+      target,
+      label: `${target} ${side} side mein laga diya`,
+    };
+  }
+
+  // "Chrome minimize karo" / "Notepad maximize karo" / "Chrome band karo"
+  const winOp = /^([a-z0-9 ]+?)\s+(?:ko\s+)?(minimize|maximize|restore|band)\s*(?:karo|kar do|kar dein|kardo)?$/i.exec(clean);
+  if (winOp && !["tab", "awaz", "volume", "sab"].includes(winOp[1].trim())) {
+    const target = winOp[1].trim();
+    const rawOp = winOp[2].toLowerCase();
+    const op = rawOp === "band" ? "close" : rawOp;
+    return {
+      type: "arrange_window",
+      op,
+      target,
+      label: `${target} ${op === "close" ? "band kar diya" : op + " kar diya"}`,
+    };
   }
 
   // Open local Windows apps: "notepad kholo", "open chrome", "calculator khol do", "chrome khol dein"

@@ -1,154 +1,249 @@
 <!doctype html>
-<html lang="en">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
   <title>SkyMate</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <div class="layout">
+  <div class="app-shell">
+    <!-- SIDEBAR -->
     <aside class="sidebar">
       <div class="brand">
-        <div class="brand-dot">S</div>
-        <div>
-          <h1>SkyMate</h1>
-          <small>Bolo. SkyMate kar dega.</small>
-        </div>
+        <svg class="brand-logo" viewBox="0 0 32 32" fill="none">
+          <defs>
+            <linearGradient id="g" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+              <stop stop-color="#60a5fa" />
+              <stop offset="1" stop-color="#52c7a4" />
+            </linearGradient>
+          </defs>
+          <path d="M16 3L29 27H21.5L16 17L10.5 27H3L16 3Z" fill="url(#g)" />
+          <circle cx="16" cy="25" r="2.2" fill="url(#g)" />
+        </svg>
+        <span class="brand-name">SkyMate</span>
       </div>
 
-      <button class="nav-btn active" data-tab="home">Home</button>
-      <button class="nav-btn" data-tab="connections">Connections</button>
-      <button class="nav-btn" data-tab="voice">Voice &amp; Wake</button>
-      <button class="nav-btn" data-tab="help">Commands</button>
+      <nav class="nav-list">
+        <button class="nav-btn active" data-tab="home">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M3 10.5L12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6h-6v6H4a1 1 0 0 1-1-1v-9.5z"/></svg>
+          Home
+        </button>
+        <button class="nav-btn" data-tab="voice">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3M8 21h8"/></svg>
+          Voice
+        </button>
+        <button class="nav-btn" data-tab="connections">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M10 13a5 5 0 0 0 7.07 0l2.83-2.83a5 5 0 0 0-7.07-7.07L11 4.93"/><path d="M14 11a5 5 0 0 0-7.07 0L4.1 13.83a5 5 0 0 0 7.07 7.07L13 19.07"/></svg>
+          Connections
+        </button>
+        <button class="nav-btn" data-tab="tasks">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><path d="M4 7h6M4 17h10M14 7h6M18 17h2"/><circle cx="12" cy="7" r="2"/><circle cx="16" cy="17" r="2"/></svg>
+          Tasks
+        </button>
+        <button class="nav-btn" data-tab="activity">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/></svg>
+          Activity
+        </button>
+      </nav>
 
-      <div class="shortcut-hint">
-        <div><kbd>Ctrl</kbd> + <kbd>Space</kbd> Floating bar</div>
-        <div style="margin-top:4px"><kbd>Esc</kbd> Stop task</div>
+      <div class="sidebar-bottom">
+        <div class="float-row">
+          <span class="float-label">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8"><rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 12h6"/></svg>
+            Floating bar
+          </span>
+          <label class="switch">
+            <input type="checkbox" id="floating-bar-toggle" checked />
+            <span class="slider"></span>
+          </label>
+        </div>
+
+        <div class="theme-switch" role="group" aria-label="Theme">
+          <button class="theme-btn" data-theme-choice="light">Light</button>
+          <button class="theme-btn active" data-theme-choice="dark">Dark</button>
+          <button class="theme-btn" data-theme-choice="auto">Auto</button>
+        </div>
       </div>
     </aside>
 
-    <main class="main">
-      <!-- HOME -->
-      <section class="tab active" id="tab-home">
-        <h2>Home</h2>
-        <p class="subtitle">Hindi, English, Hinglish, ya Roman Urdu mein likho ya bolo. Local commands bina API key ke chalte hain.</p>
+    <!-- CONTENT -->
+    <div class="content-col">
+      <header class="topbar">
+        <select id="header-provider" class="provider-pill" title="Active AI provider">
+          <option value="gemini">Gemini</option>
+          <option value="openrouter">OpenRouter</option>
+          <option value="openai">OpenAI</option>
+        </select>
 
-        <div class="command-card">
-          <input id="cmd-input" type="text" placeholder="Example: Notepad kholo aur likho hello..." />
-          <button id="mic-btn" class="secondary" title="Voice input">Mic</button>
-          <button id="run-btn" class="primary">Run</button>
-          <button id="stop-btn" class="danger">Stop</button>
+        <div class="topbar-right">
+          <button id="mode-badge" class="mode-badge" title="Click to change approval mode">Safe mode</button>
+          <span id="mic-state" class="mic-state">Mic off</span>
+          <button id="stop-btn" class="stop-btn">■ Stop <kbd>Esc</kbd></button>
         </div>
+      </header>
 
-        <div class="status-pill">
-          <span id="status-dot" class="dot"></span>
-          <span id="status-text">Ready</span>
-        </div>
-
-        <div class="chips">
-          <button class="chip" data-cmd="Notepad kholo">Notepad kholo</button>
-          <button class="chip" data-cmd="YouTube kholo">YouTube kholo</button>
-          <button class="chip" data-cmd="YouTube pe lofi music search karo">YouTube search</button>
-          <button class="chip" data-cmd="Screenshot lo">Screenshot lo</button>
-          <button class="chip" data-cmd="Desktop dikhao">Desktop dikhao</button>
-          <button class="chip" data-cmd="Neeche scroll karo">Neeche scroll karo</button>
-        </div>
-
-        <h3 style="font-size:14px;color:var(--muted);margin:14px 0 8px">Activity Log</h3>
-        <div id="log-box" class="log-box">
-          <div class="log-entry">SkyMate ready hai. Koi command try karo!</div>
-        </div>
-      </section>
-
-      <!-- CONNECTIONS -->
-      <section class="tab" id="tab-connections">
-        <h2>Connections</h2>
-        <p class="subtitle">AI vision control ke liye apni API key add karo. Key Windows OS encryption (DPAPI) se secure store hoti hai.</p>
-
-        <div class="form-card">
-          <label>
-            AI Provider
-            <select id="provider-select">
-              <option value="gemini">Google Gemini (Recommended)</option>
-              <option value="openrouter">OpenRouter</option>
-              <option value="openai">OpenAI</option>
-            </select>
-          </label>
-
-          <label>
-            Model
-            <input id="model-input" type="text" placeholder="gemini-2.5-flash" />
-          </label>
-
-          <label>
-            API Key <span id="key-state" class="note"></span>
-            <input id="key-input" type="password" placeholder="Paste API key (blank chhodo agar change nahi karna)" />
-          </label>
-
-          <label>
-            Approval Mode (Safety)
-            <select id="approval-select">
-              <option value="matters">Ask when it matters (Recommended — pay/delete/send/run)</option>
-              <option value="all">Ask before every AI action</option>
-              <option value="never">Hands-free (no confirmation popups)</option>
-            </select>
-          </label>
-
-          <div class="row">
-            <button id="save-conn-btn" class="primary">Save Settings</button>
-            <button id="test-conn-btn" class="secondary">Test Connection</button>
-            <button id="clear-key-btn" class="danger">Remove Key</button>
+      <main class="main">
+        <!-- HOME -->
+        <section class="tab active" id="tab-home">
+          <div id="waveform" class="waveform">
+            <span></span><span></span><span></span><span></span><span></span>
           </div>
-          <div id="conn-msg" class="note"></div>
-        </div>
-      </section>
+          <h1 id="hero-title" class="hero-title">What shall we do today?</h1>
+          <p id="hero-sub" class="hero-sub">Speak naturally or type a task — Hindi, English, Hinglish ya Roman Urdu.</p>
 
-      <!-- VOICE -->
-      <section class="tab" id="tab-voice">
-        <h2>Voice &amp; Wake Word</h2>
-        <p class="subtitle">"Hey SkyMate" Windows local speech recognition se chalta hai — koi audio internet pe nahi jaata.</p>
+          <div class="prompt-wrap">
+            <input id="cmd-input" type="text" placeholder="Tell SkyMate what to do..." />
+            <button id="mic-btn" class="icon-btn" title="Voice input">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+            </button>
+            <button id="run-btn" class="send-btn" title="Run command">
+              <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><path d="M12 19V5M6 11l6-6 6 6"/></svg>
+            </button>
+          </div>
 
-        <div class="form-card">
-          <div class="toggle-row">
-            <div>
-              <strong>Enable "Hey SkyMate" Wake Word (Windows)</strong>
-              <div class="note">Background mein locally sunta hai. Bolne par floating bar khulega.</div>
+          <div class="chips">
+            <button class="chip" data-cmd="Notepad kholo aur likho Meeting at 10">Take a note</button>
+            <button class="chip" data-cmd="Chrome aur Notepad side by side laga do">Arrange windows</button>
+            <button class="chip" data-cmd="YouTube pe lofi music search karo">Find a video</button>
+            <button class="chip" data-cmd="Screenshot lo">Screenshot lo</button>
+          </div>
+
+          <button id="wake-quick-btn" class="wake-link">Enable “Hey SkyMate”</button>
+          <div id="live-status" class="live-status"></div>
+        </section>
+
+        <!-- VOICE -->
+        <section class="tab" id="tab-voice">
+          <h2 class="page-title">Voice &amp; Wake Word</h2>
+          <p class="page-sub">“Hey SkyMate” locally Windows speech recognition se chalta hai — koi audio bahar nahi jaata.</p>
+
+          <div class="card">
+            <div class="toggle-row">
+              <div>
+                <strong>Enable “Hey SkyMate” Wake Word</strong>
+                <div class="note">Background mein offline sunta hai. Bolte hi floating bar active hota hai.</div>
+              </div>
+              <label class="switch">
+                <input id="wake-toggle" type="checkbox" />
+                <span class="slider"></span>
+              </label>
             </div>
-            <input id="wake-toggle" type="checkbox" style="width:18px;height:18px" />
+
+            <label class="field">
+              Reply Language
+              <select id="lang-select">
+                <option value="hinglish">Hinglish (Latin letters)</option>
+                <option value="roman_urdu">Roman Urdu (Latin letters)</option>
+                <option value="english">English</option>
+                <option value="hindi">Hindi</option>
+              </select>
+            </label>
+
+            <div class="row">
+              <button id="save-voice-btn" class="primary">Save Voice Settings</button>
+              <span id="wake-status" class="note">Wake word: Off</span>
+            </div>
           </div>
 
-          <label>
-            Reply Language
-            <select id="lang-select">
-              <option value="hinglish">Hinglish (Latin letters)</option>
-              <option value="roman_urdu">Roman Urdu (Latin letters)</option>
-              <option value="english">English</option>
-              <option value="hindi">Hindi</option>
-            </select>
-          </label>
-
-          <div id="wake-status" class="note">Wake word status: Off</div>
-          <div class="row">
-            <button id="save-voice-btn" class="primary">Save Voice Settings</button>
+          <div class="card" style="margin-top:16px">
+            <strong>Test Microphone (6 seconds · Local only)</strong>
+            <div class="note">Check karo ke mic se sound aa rahi hai ya nahi. Koi audio record ya upload nahi hota.</div>
+            <div class="meter-track"><div id="mic-meter" class="meter-fill"></div></div>
+            <div class="row">
+              <button id="mic-test-btn" class="secondary">Test microphone</button>
+              <span id="mic-test-msg" class="note">Ready to test</span>
+            </div>
           </div>
-        </div>
-      </section>
+        </section>
 
-      <!-- HELP -->
-      <section class="tab" id="tab-help">
-        <h2>Local Commands (No API Key Needed)</h2>
-        <p class="subtitle">Yeh commands offline turant kaam karte hain. Aur complex tasks ke liye API key add karo.</p>
+        <!-- CONNECTIONS -->
+        <section class="tab" id="tab-connections">
+          <h2 class="page-title">Connections</h2>
+          <p class="page-sub">API key Windows OS encryption (DPAPI) se encrypted store hoti hai — kabhi repository mein nahi jaati.</p>
 
-        <div class="form-card" style="max-width:680px">
-          <div class="note"><strong>Apps:</strong> "Notepad kholo", "Chrome kholo", "Calculator kholo", "Settings kholo", "Explorer kholo"</div>
-          <div class="note"><strong>Sites &amp; Search:</strong> "YouTube kholo", "YouTube pe lofi music search karo", "Google pe weather search karo", "GitHub kholo"</div>
-          <div class="note"><strong>Tabs &amp; Scroll:</strong> "Naya tab", "Agla tab", "Pichla tab", "Tab band karo", "Neeche scroll karo", "Upar scroll karo"</div>
-          <div class="note"><strong>Chained:</strong> "Notepad kholo aur likho meeting at 10am"</div>
-          <div class="note"><strong>System:</strong> "Screenshot lo" (saves in <code>Pictures/SkyMate</code>), "Desktop dikhao", "Volume badhao", "Mute karo"</div>
-          <div class="note"><strong>Editing:</strong> "Copy karo", "Paste karo", "Undo karo", "Save karo", "Likho &lt;text&gt;"</div>
-        </div>
-      </section>
-    </main>
+          <div class="card">
+            <label class="field">
+              AI Provider
+              <select id="provider-select">
+                <option value="gemini">Google Gemini (Free tier available)</option>
+                <option value="openrouter">OpenRouter (:free vision models)</option>
+                <option value="openai">OpenAI (Paid API)</option>
+              </select>
+            </label>
+
+            <label class="field">
+              Model
+              <input id="model-input" type="text" placeholder="gemini-2.5-flash" />
+            </label>
+
+            <label class="field">
+              <span>API Key <span id="key-state" class="note"></span></span>
+              <input id="key-input" type="password" placeholder="Paste API key (blank chhodo agar change nahi karna)" />
+            </label>
+
+            <label class="field">
+              Approvals (Safety)
+              <select id="approval-select">
+                <option value="matters">Ask when it matters (Recommended — pay/delete/send/run)</option>
+                <option value="all">Ask before every AI action</option>
+                <option value="never">Hands-free (no popups)</option>
+              </select>
+            </label>
+
+            <div class="row">
+              <button id="save-conn-btn" class="primary">Save Settings</button>
+              <button id="test-conn-btn" class="secondary">Test Connection</button>
+              <button id="clear-key-btn" class="danger">Remove Key</button>
+            </div>
+            <div id="conn-msg" class="note"></div>
+          </div>
+        </section>
+
+        <!-- TASKS -->
+        <section class="tab" id="tab-tasks">
+          <h2 class="page-title">Tasks &amp; Routines</h2>
+          <p class="page-sub">Apni favorite 1-click commands save karo — Study Mode, Window layouts, Notes aur bohat kuch.</p>
+
+          <div id="task-grid" class="task-grid"></div>
+
+          <div class="card">
+            <strong>Add Custom Task</strong>
+            <label class="field">
+              Task Name
+              <input id="new-task-name" type="text" placeholder="e.g., Morning Setup" />
+            </label>
+            <label class="field">
+              Command
+              <input id="new-task-cmd" type="text" placeholder="e.g., Chrome kholo aur YouTube pe news search karo" />
+            </label>
+            <div class="row">
+              <button id="add-task-btn" class="primary">Save Task</button>
+            </div>
+          </div>
+        </section>
+
+        <!-- ACTIVITY -->
+        <section class="tab" id="tab-activity">
+          <div class="row" style="justify-content:space-between;margin-bottom:14px;max-width:740px">
+            <div>
+              <h2 class="page-title" style="margin-bottom:4px">Activity</h2>
+              <p class="page-sub" style="margin:0">Recent commands, AI steps aur system logs (100% local).</p>
+            </div>
+            <button id="clear-logs-btn" class="secondary">Clear logs</button>
+          </div>
+
+          <input id="log-filter" type="text" placeholder="Filter logs..." style="width:100%;max-width:740px;margin-bottom:12px" />
+          <div id="log-box" class="log-box" style="max-width:740px">
+            <div class="log-entry">SkyMate ready hai. Koi command try karo!</div>
+          </div>
+        </section>
+      </main>
+
+      <footer class="footer">
+        <span>Floating bar <kbd>Ctrl</kbd> + <kbd>Space</kbd></span>
+        <span id="footer-status" class="footer-ok">Windows controller ready ›</span>
+      </footer>
+    </div>
   </div>
 
   <script src="dashboard.js"></script>

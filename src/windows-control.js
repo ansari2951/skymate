@@ -149,6 +149,62 @@ $p = [System.Windows.Forms.Cursor]::Position
   return { x: x || 0, y: y || 0 };
 }
 
+async function arrangeWindow(action) {
+  const { op, target, secondTarget } = action;
+  const safeTarget = escapePsSingle(target || "");
+  const safeSecond = escapePsSingle(secondTarget || "");
+
+  const script = `
+Add-Type -TypeDefinition @"
+using System;
+using System.Runtime.InteropServices;
+public static class WinTile {
+  [DllImport("user32.dll")] public static extern bool ShowWindow(IntPtr hWnd, int nCmdShow);
+  [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
+  [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hWnd, int X, int Y, int nWidth, int nHeight, bool bRepaint);
+  [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+}
+"@
+Add-Type -AssemblyName System.Windows.Forms
+$wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
+function Find-AppWindow([string]$name) {
+  if (-not $name) { return $null }
+  $procs = Get-Process | Where-Object { $_.MainWindowHandle -ne 0 -and ($_.ProcessName -like "*$name*" -or $_.MainWindowTitle -like "*$name*") }
+  if ($procs) { return ($procs | Select-Object -First 1) }
+  return $null
+}
+$op = '${escapePsSingle(op)}'
+if ($op -eq 'side_by_side') {
+  $p1 = Find-AppWindow '${safeTarget}'
+  $p2 = Find-AppWindow '${safeSecond}'
+  $half = [int]($wa.Width / 2)
+  if ($p1) {
+    [WinTile]::ShowWindow($p1.MainWindowHandle, 9) | Out-Null
+    [WinTile]::MoveWindow($p1.MainWindowHandle, $wa.X, $wa.Y, $half, $wa.Height, $true) | Out-Null
+  }
+  if ($p2) {
+    [WinTile]::ShowWindow($p2.MainWindowHandle, 9) | Out-Null
+    [WinTile]::MoveWindow($p2.MainWindowHandle, $wa.X + $half, $wa.Y, $half, $wa.Height, $true) | Out-Null
+  }
+  if (-not $p1 -and -not $p2) { throw 'Window nahi mili' }
+  exit 0
+}
+$p = Find-AppWindow '${safeTarget}'
+if (-not $p) { throw "Window nahi mili: ${safeTarget}" }
+$h = $p.MainWindowHandle
+$half = [int]($wa.Width / 2)
+switch ($op) {
+  'left'     { [WinTile]::ShowWindow($h, 9) | Out-Null; [WinTile]::MoveWindow($h, $wa.X, $wa.Y, $half, $wa.Height, $true) | Out-Null; [WinTile]::SetForegroundWindow($h) | Out-Null }
+  'right'    { [WinTile]::ShowWindow($h, 9) | Out-Null; [WinTile]::MoveWindow($h, $wa.X + $half, $wa.Y, $half, $wa.Height, $true) | Out-Null; [WinTile]::SetForegroundWindow($h) | Out-Null }
+  'maximize' { [WinTile]::ShowWindow($h, 3) | Out-Null; [WinTile]::SetForegroundWindow($h) | Out-Null }
+  'minimize' { [WinTile]::ShowWindow($h, 6) | Out-Null }
+  'restore'  { [WinTile]::ShowWindow($h, 9) | Out-Null; [WinTile]::SetForegroundWindow($h) | Out-Null }
+  'close'    { [WinTile]::PostMessage($h, 0x0010, [IntPtr]::Zero, [IntPtr]::Zero) | Out-Null }
+}
+`;
+  await runPowerShell(script);
+}
+
 module.exports = {
   openApp,
   openUrl,
@@ -160,4 +216,5 @@ module.exports = {
   saveScreenshot,
   getCursorPos,
   escapeSendKeys,
+  arrangeWindow,
 };

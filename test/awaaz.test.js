@@ -33,6 +33,21 @@ test("Roman Urdu commands parse correctly", () => {
   assert.equal(parseCommand("likh dein Assalam o Alaikum")[0].text, "Assalam o Alaikum");
 });
 
+test("window arrangement commands parse correctly", () => {
+  const sbs = parseCommand("Chrome aur Notepad side by side laga do");
+  assert.equal(sbs.length, 1);
+  assert.equal(sbs[0].type, "arrange_window");
+  assert.equal(sbs[0].op, "side_by_side");
+  assert.equal(sbs[0].target, "chrome");
+  assert.equal(sbs[0].secondTarget, "notepad");
+
+  assert.equal(parseCommand("Chrome ko left side mein laga do")[0].op, "left");
+  assert.equal(parseCommand("Notepad right side")[0].op, "right");
+  assert.equal(parseCommand("Chrome minimize karo")[0].op, "minimize");
+  assert.equal(parseCommand("Notepad maximize karo")[0].op, "maximize");
+  assert.equal(parseCommand("Chrome band karo")[0].op, "close");
+});
+
 test("chained commands split cleanly", () => {
   const actions = parseCommand("Notepad kholo aur likho Meeting at 10");
   assert.equal(actions.length, 2);

@@ -14,67 +14,111 @@
     }
     .bar {
       margin: 8px;
-      background: rgba(17, 22, 33, 0.96);
-      border: 1px solid #33405c;
+      height: 58px;
+      background: rgba(17, 17, 21, 0.96);
+      border: 1px solid #2e2e38;
       border-radius: 16px;
-      padding: 12px 14px;
-      box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
-      color: #eef1f7;
-    }
-    .row {
+      padding: 0 14px;
       display: flex;
-      gap: 8px;
       align-items: center;
+      gap: 12px;
+      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+      color: #f4f4f6;
     }
-    .badge {
-      width: 26px; height: 26px; border-radius: 8px;
-      background: linear-gradient(135deg, #6374ff, #22d3ee);
-      display: grid; place-items: center;
-      font-weight: 700; font-size: 13px; flex-shrink: 0;
+    .logo {
+      width: 24px;
+      height: 24px;
+      flex-shrink: 0;
       cursor: pointer;
+    }
+    .wave {
+      display: flex;
+      align-items: center;
+      gap: 3px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+    .wave span {
+      width: 3px;
+      border-radius: 999px;
+      background: #52c7a4;
+      height: 8px;
+      transition: height 0.15s;
+    }
+    .wave span:nth-child(2) { height: 15px; }
+    .wave span:nth-child(3) { height: 22px; }
+    .wave span:nth-child(4) { height: 13px; }
+    .wave span:nth-child(5) { height: 7px; }
+    .wave.active span {
+      animation: w 0.85s ease-in-out infinite;
+    }
+    .wave.active span:nth-child(2) { animation-delay: 0.12s; }
+    .wave.active span:nth-child(3) { animation-delay: 0.24s; }
+    .wave.active span:nth-child(4) { animation-delay: 0.36s; }
+    @keyframes w {
+      0%, 100% { transform: scaleY(0.45); }
+      50% { transform: scaleY(1); }
     }
     input {
       flex: 1;
-      background: #0b0f17;
-      border: 1px solid #2b354d;
-      color: #eef1f7;
-      padding: 9px 12px;
-      border-radius: 10px;
-      font-size: 14px;
-      outline: none;
-    }
-    input:focus { border-color: #6374ff; }
-    button {
+      background: transparent;
       border: none;
-      border-radius: 8px;
-      padding: 8px 12px;
-      font-size: 12.5px;
+      color: #f4f4f6;
+      font-size: 15px;
       font-weight: 600;
+      outline: none;
+      min-width: 120px;
+    }
+    input::placeholder { color: #7e7e8f; font-weight: 500; }
+    .dots {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .dots span {
+      width: 8px;
+      height: 4px;
+      border-radius: 999px;
+      background: #2f333e;
+      transition: background 0.2s, width 0.2s;
+    }
+    .dots span.active { background: #52c7a4; width: 12px; }
+    .close {
+      background: transparent;
+      border: none;
+      color: #7c7c8c;
+      font-size: 18px;
+      line-height: 1;
       cursor: pointer;
+      padding: 2px 4px;
     }
-    #run { background: #6374ff; color: #fff; }
-    #stop { background: rgba(239, 68, 68, 0.2); color: #fca5a5; }
-    #close { background: transparent; color: #8e99b2; padding: 6px; }
-    .status {
-      margin-top: 7px;
-      font-size: 12px;
-      color: #9ba7c2;
-      white-space: nowrap;
-      overflow: hidden;
-      text-overflow: ellipsis;
-    }
+    .close:hover { color: #fff; }
   </style>
 </head>
 <body>
   <div class="bar">
-    <div class="row">
-      <div class="badge" id="open-dash" title="Open Dashboard">S</div>
-      <input id="input" type="text" placeholder="Bolo ya type karo... (Enter to run, Esc to close)" />
-      <button id="run">Go</button>
-      <button id="stop">Stop</button>
-      <button id="close" title="Hide">×</button>
+    <svg class="logo" id="open-dash" title="Open SkyMate" viewBox="0 0 32 32" fill="none">
+      <defs>
+        <linearGradient id="g" x1="0" y1="0" x2="32" y2="32" gradientUnits="userSpaceOnUse">
+          <stop stop-color="#60a5fa" />
+          <stop offset="1" stop-color="#52c7a4" />
+        </linearGradient>
+      </defs>
+      <path d="M16 3L29 27H21.5L16 17L10.5 27H3L16 3Z" fill="url(#g)" />
+    </svg>
+
+    <div class="wave" id="wave">
+      <span></span><span></span><span></span><span></span><span></span>
     </div>
-    <div class="status" id="status">Ctrl+Space toggle · Esc stop</div>
+
+    <input id="input" type="text" placeholder="Hey SkyMate, Chrome kholo..." />
+
+    <div class="dots" id="dots">
+      <span class="active"></span><span></span><span></span><span></span><span></span><span></span>
+    </div>
+
+    <button class="close" id="close" title="Hide (Esc)">×</button>
   </div>
   <script src="bar.js"></script>
 </body>
