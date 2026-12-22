@@ -25,6 +25,7 @@ let barWin = null;
 let tray = null;
 let configStore = null;
 let wakeProc = null;
+let dictateProc = null;
 let currentTaskAbort = null;
 let isRunning = false;
 const activityLog = [];
@@ -482,6 +483,62 @@ function stopWakeWord() {
   }
 }
 
+function stopDictation() {
+  if (dictateProc) {
+    try { dictateProc.kill(); } catch {}
+    dictateProc = null;
+  }
+}
+
+function dictateOnce() {
+  if (process.platform !== "win32") {
+    return Promise.resolve({ ok: false, error: "Local dictation currently supports Windows." });
+  }
+  stopDictation();
+  return new Promise((resolve) => {
+    const scriptPath = path.join(__dirname, "..", "scripts", "dictate.ps1");
+    dictateProc = spawn(
+      "powershell.exe",
+      ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath],
+      { windowsHide: true }
+    );
+    let buffer = "";
+    let settled = false;
+    const finish = (res) => {
+      if (settled) return;
+      settled = true;
+      dictateProc = null;
+      resolve(res);
+    };
+
+    dictateProc.stdout.on("data", (chunk) => {
+      buffer += chunk.toString();
+      const lines = buffer.split(/\r?\n/);
+      buffer = lines.pop() || "";
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        try {
+          const msg = JSON.parse(line);
+          if (msg.event === "ready") {
+            setStatus("listening", "Sun raha hoon... Boliye!");
+          } else if (msg.event === "result") {
+            finish({ ok: true, text: msg.text });
+          } else if (msg.event === "empty") {
+            finish({ ok: false, error: "Kuch sunai nahi diya — dobara try karo." });
+          } else if (msg.event === "error") {
+            finish({ ok: false, error: msg.message || "Mic error" });
+          }
+        } catch {
+          // Ignore non-JSON output
+        }
+      }
+    });
+
+    dictateProc.on("error", (err) => finish({ ok: false, error: err.message }));
+    dictateProc.on("exit", () => finish({ ok: false, error: "Listening cancelled." }));
+  });
+}
+
 app.whenReady().then(() => {
   configStore = createConfigStore(app.getPath("userData"), safeStorage);
   createTray();
@@ -528,6 +585,12 @@ app.whenReady().then(() => {
   ipcMain.handle("run-command", (_e, text) => runCommand(text));
   ipcMain.handle("stop-task", () => {
     stopTask();
+    stopDictation();
+    return { ok: true };
+  });
+  ipcMain.handle("dictate-once", () => dictateOnce());
+  ipcMain.handle("stop-dictation", () => {
+    stopDictation();
     return { ok: true };
   });
   ipcMain.handle("hide-bar", () => {
@@ -539,6 +602,7 @@ app.whenReady().then(() => {
 app.on("will-quit", () => {
   globalShortcut.unregisterAll();
   stopWakeWord();
+  stopDictation();
 });
 
 app.on("window-all-closed", (e) => {

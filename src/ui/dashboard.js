@@ -195,48 +195,37 @@ $("wake-quick-btn").addEventListener("click", async () => {
   updateHeaderAndHero();
 });
 
-// Mic input (Web Speech API)
-let recognition = null;
-$("mic-btn").addEventListener("click", () => {
-  const SpeechRec = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!SpeechRec) {
-    updateStatus({ state: "error", message: "Browser speech API unavailable. Voice tab se 'Hey SkyMate' wake word on karo." });
-    return;
-  }
-  if (recognition) {
-    recognition.stop();
-    recognition = null;
+// Local Windows Speech Recognition dictation (no Electron "Mic error: network"!)
+let isListening = false;
+$("mic-btn").addEventListener("click", async () => {
+  if (isListening) {
+    isListening = false;
     $("mic-btn").classList.remove("listening");
+    await window.awaaz.stopDictation();
+    updateStatus({ state: "idle", message: "Mic off" });
     return;
   }
-  recognition = new SpeechRec();
-  recognition.lang =
-    currentConfig?.language === "hindi"
-      ? "hi-IN"
-      : currentConfig?.language === "roman_urdu"
-      ? "ur-PK"
-      : "en-IN";
-  recognition.interimResults = false;
-  recognition.onstart = () => {
-    $("mic-btn").classList.add("listening");
-    updateStatus({ state: "listening", message: "Bolna shuru karo..." });
-  };
-  recognition.onresult = (e) => {
-    const transcript = e.results?.[0]?.[0]?.transcript || "";
-    if (transcript) {
-      $("cmd-input").value = transcript;
-      submitCommand();
+
+  isListening = true;
+  $("mic-btn").classList.add("listening");
+  updateStatus({ state: "listening", message: "Mic start ho raha hai..." });
+  try {
+    const res = await window.awaaz.dictateOnce();
+    isListening = false;
+    $("mic-btn").classList.remove("listening");
+    if (res?.ok && res.text) {
+      $("cmd-input").value = res.text;
+      await submitCommand();
+    } else if (res?.error && res.error !== "Listening cancelled.") {
+      updateStatus({ state: "error", message: res.error });
+    } else {
+      updateStatus({ state: "idle", message: "" });
     }
-  };
-  recognition.onerror = (e) => {
-    updateStatus({ state: "error", message: `Mic error: ${e.error}` });
-  };
-  recognition.onend = () => {
+  } catch (err) {
+    isListening = false;
     $("mic-btn").classList.remove("listening");
-    recognition = null;
-    $("mic-state").textContent = "Mic off";
-  };
-  recognition.start();
+    updateStatus({ state: "error", message: `Mic error: ${err.message}` });
+  }
 });
 
 // 6-second local microphone test

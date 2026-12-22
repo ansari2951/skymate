@@ -8,6 +8,8 @@ contextBridge.exposeInMainWorld("awaaz", {
   testConnection: (opts) => ipcRenderer.invoke("test-connection", opts),
   runCommand: (text) => ipcRenderer.invoke("run-command", text),
   stopTask: () => ipcRenderer.invoke("stop-task"),
+  dictateOnce: () => ipcRenderer.invoke("dictate-once"),
+  stopDictation: () => ipcRenderer.invoke("stop-dictation"),
   hideBar: () => ipcRenderer.invoke("hide-bar"),
   openDashboard: () => ipcRenderer.invoke("open-dashboard"),
   onLog: (cb) => ipcRenderer.on("log", (_e, entry) => cb(entry)),
