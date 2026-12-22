@@ -13,7 +13,7 @@ const defaults = {
     openai: "gpt-4o-mini",
   },
   approvalMode: "matters", // "all" | "matters" | "never"
-  language: "hinglish",    // "hinglish" | "english" | "hindi"
+  language: "hinglish",    // "hinglish" | "roman_urdu" | "english" | "hindi"
   wakeWordEnabled: false,
   secrets: {},
 };
@@ -90,7 +90,7 @@ function createConfigStore(userDataDir, safeStorage) {
     if (input.approvalMode && ["all", "matters", "never"].includes(input.approvalMode)) {
       cfg.approvalMode = input.approvalMode;
     }
-    if (input.language && ["hinglish", "english", "hindi"].includes(input.language)) {
+    if (input.language && ["hinglish", "roman_urdu", "english", "hindi"].includes(input.language)) {
       cfg.language = input.language;
     }
     if (typeof input.wakeWordEnabled === "boolean") {

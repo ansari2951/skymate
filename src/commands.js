@@ -5,6 +5,7 @@ const wakePrefix = /^(?:(?:hey|hi|hello|okay|ok)\s+)?(?:skymate|sky\s*mate|awaaz
 
 const exactActions = {
   "neeche karo": { type: "scroll", direction: "down", label: "Neeche scroll kar raha hoon" },
+  "neeche kar dein": { type: "scroll", direction: "down", label: "Neeche scroll kar raha hoon" },
   "neeche scroll karo": { type: "scroll", direction: "down", label: "Neeche scroll kar raha hoon" },
   "niche scroll karo": { type: "scroll", direction: "down", label: "Neeche scroll kar raha hoon" },
   "scroll down": { type: "scroll", direction: "down", label: "Scrolling down" },
@@ -13,6 +14,7 @@ const exactActions = {
   "नीचे स्क्रॉल करो": { type: "scroll", direction: "down", label: "Neeche scroll kar raha hoon" },
 
   "upar karo": { type: "scroll", direction: "up", label: "Upar scroll kar raha hoon" },
+  "upar kar dein": { type: "scroll", direction: "up", label: "Upar scroll kar raha hoon" },
   "upar scroll karo": { type: "scroll", direction: "up", label: "Upar scroll kar raha hoon" },
   "scroll up": { type: "scroll", direction: "up", label: "Scrolling up" },
   "scroll up karo": { type: "scroll", direction: "up", label: "Scrolling up" },
@@ -20,12 +22,17 @@ const exactActions = {
   "ऊपर स्क्रॉल करो": { type: "scroll", direction: "up", label: "Upar scroll kar raha hoon" },
 
   "naya tab": { type: "hotkey", keys: "^t", label: "Naya tab khol diya" },
+  "naya tab kholo": { type: "hotkey", keys: "^t", label: "Naya tab khol diya" },
+  "naya tab khol dein": { type: "hotkey", keys: "^t", label: "Naya tab khol diya" },
   "new tab": { type: "hotkey", keys: "^t", label: "Opened new tab" },
   "tab band karo": { type: "hotkey", keys: "^w", label: "Tab band kar diya" },
+  "tab band kar dein": { type: "hotkey", keys: "^w", label: "Tab band kar diya" },
   "close tab": { type: "hotkey", keys: "^w", label: "Closed tab" },
   "agla tab": { type: "hotkey", keys: "^{TAB}", label: "Agla tab" },
+  "agla tab kholo": { type: "hotkey", keys: "^{TAB}", label: "Agla tab" },
   "next tab": { type: "hotkey", keys: "^{TAB}", label: "Next tab" },
   "pichla tab": { type: "hotkey", keys: "^+{TAB}", label: "Pichla tab" },
+  "pichla tab kholo": { type: "hotkey", keys: "^+{TAB}", label: "Pichla tab" },
   "previous tab": { type: "hotkey", keys: "^+{TAB}", label: "Previous tab" },
 
   "click karo": { type: "click_here", label: "Clicked" },
@@ -38,19 +45,28 @@ const exactActions = {
 
   "desktop dikhao": { type: "show_desktop", label: "Desktop dikha raha hoon" },
   "desktop dikha do": { type: "show_desktop", label: "Desktop dikha raha hoon" },
+  "desktop dikha dein": { type: "show_desktop", label: "Desktop dikha raha hoon" },
   "show desktop": { type: "show_desktop", label: "Showing desktop" },
   "show the desktop": { type: "show_desktop", label: "Showing desktop" },
   "sab minimize karo": { type: "show_desktop", label: "Sab minimize kar diya" },
+  "sab chhota karo": { type: "show_desktop", label: "Sab minimize kar diya" },
 
   "screenshot lo": { type: "screenshot", label: "Screenshot save ho gaya" },
   "screenshot le lo": { type: "screenshot", label: "Screenshot save ho gaya" },
+  "screenshot le dein": { type: "screenshot", label: "Screenshot save ho gaya" },
+  "tasveer lo": { type: "screenshot", label: "Screenshot save ho gaya" },
   "take screenshot": { type: "screenshot", label: "Screenshot saved" },
   "take a screenshot": { type: "screenshot", label: "Screenshot saved" },
   "screenshot": { type: "screenshot", label: "Screenshot saved" },
 
   "volume badhao": { type: "hotkey", keys: "{VOLUME_UP}", label: "Volume badha diya" },
+  "volume barhao": { type: "hotkey", keys: "{VOLUME_UP}", label: "Volume barha diya" },
+  "awaz barhao": { type: "hotkey", keys: "{VOLUME_UP}", label: "Awaz barha di" },
+  "awaz badhao": { type: "hotkey", keys: "{VOLUME_UP}", label: "Awaz barha di" },
   "volume kam karo": { type: "hotkey", keys: "{VOLUME_DOWN}", label: "Volume kam kar diya" },
+  "awaz kam karo": { type: "hotkey", keys: "{VOLUME_DOWN}", label: "Awaz kam kar di" },
   "mute karo": { type: "hotkey", keys: "{VOLUME_MUTE}", label: "Mute toggle kar diya" },
+  "awaz band karo": { type: "hotkey", keys: "{VOLUME_MUTE}", label: "Awaz band/mute kar di" },
 
   "copy karo": { type: "hotkey", keys: "^c", label: "Copy ho gaya" },
   "paste karo": { type: "hotkey", keys: "^v", label: "Paste ho gaya" },
@@ -118,7 +134,7 @@ function parseSingle(raw) {
   if (!text) return null;
 
   // Preserve original casing for typed text
-  const typeMatch = /^(?:usme(?:in)?\s+)?(?:type karo|type|likho|लिखो)\s+(.+)$/i.exec(text);
+  const typeMatch = /^(?:usme(?:in)?\s+)?(?:type karo|type|likho|likh dein|likh do|लिखो)\s+(.+)$/i.exec(text);
   if (typeMatch) {
     return { type: "type_text", text: typeMatch[1], label: `Typing: "${typeMatch[1].slice(0, 40)}"` };
   }
@@ -171,9 +187,9 @@ function parseSingle(raw) {
     }
   }
 
-  // Open local Windows apps: "notepad kholo", "open chrome", "calculator khol do"
+  // Open local Windows apps: "notepad kholo", "open chrome", "calculator khol do", "chrome khol dein"
   const openFront = /^(?:ab\s+|phir\s+)?(?:open|launch|start)\s+(.+)$/i.exec(clean);
-  const openBack = /^(?:ab\s+|phir\s+)?(.+?)\s+(?:ko\s+|को\s+)?(?:kholo|khol lo|khol do|khol de|open karo|open kar do|खोलो|खोल दो)$/i.exec(clean);
+  const openBack = /^(?:ab\s+|phir\s+)?(.+?)\s+(?:ko\s+|को\s+)?(?:kholo|khol lo|khol do|khol de|khol dein|khol dain|open karo|open kar do|open kar dein|खोलो|खोल दो)$/i.exec(clean);
   const appQuery = (openFront?.[1] || openBack?.[1] || "").trim();
   if (appQuery && Object.hasOwn(appMap, appQuery)) {
     return {

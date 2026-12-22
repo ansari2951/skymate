@@ -90,7 +90,12 @@ $("mic-btn").addEventListener("click", () => {
     return;
   }
   recognition = new SpeechRec();
-  recognition.lang = currentConfig?.language === "hindi" ? "hi-IN" : "en-IN";
+  recognition.lang =
+    currentConfig?.language === "hindi"
+      ? "hi-IN"
+      : currentConfig?.language === "roman_urdu"
+      ? "ur-PK"
+      : "en-IN";
   recognition.interimResults = false;
   recognition.onstart = () => {
     $("mic-btn").textContent = "Listening...";

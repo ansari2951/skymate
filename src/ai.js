@@ -5,7 +5,9 @@ const { romanize } = require("./hinglish");
 
 function buildSystemPrompt({ screenWidth, screenHeight, language = "hinglish" }) {
   const langRule =
-    language === "hindi"
+    language === "roman_urdu"
+      ? "Reply in short natural Roman Urdu using Latin letters (e.g., 'Chrome khol diya hai', 'Button par click kar raha hoon', 'Kaam mukammal ho gaya')."
+      : language === "hindi"
       ? "Reply in short natural Hindi."
       : language === "english"
       ? "Reply in short clear English."
@@ -161,7 +163,7 @@ async function planNextAction({
   }
 
   const action = extractJson(rawText);
-  if (action && typeof action.reply === "string" && language === "hinglish") {
+  if (action && typeof action.reply === "string" && (language === "hinglish" || language === "roman_urdu")) {
     action.reply = romanize(action.reply);
   }
   return action;

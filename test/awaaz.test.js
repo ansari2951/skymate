@@ -23,6 +23,16 @@ test("local Hinglish commands parse correctly", () => {
   );
 });
 
+test("Roman Urdu commands parse correctly", () => {
+  assert.equal(parseCommand("Chrome khol dein")[0].app, "chrome");
+  assert.equal(parseCommand("awaz barhao")[0].keys, "{VOLUME_UP}");
+  assert.equal(parseCommand("awaz kam karo")[0].keys, "{VOLUME_DOWN}");
+  assert.equal(parseCommand("awaz band karo")[0].keys, "{VOLUME_MUTE}");
+  assert.equal(parseCommand("neeche kar dein")[0].direction, "down");
+  assert.equal(parseCommand("tasveer lo")[0].type, "screenshot");
+  assert.equal(parseCommand("likh dein Assalam o Alaikum")[0].text, "Assalam o Alaikum");
+});
+
 test("chained commands split cleanly", () => {
   const actions = parseCommand("Notepad kholo aur likho Meeting at 10");
   assert.equal(actions.length, 2);
