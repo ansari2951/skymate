@@ -6,6 +6,17 @@ const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const { shell } = require("electron");
+const { createPsDaemon } = require("./ps-daemon");
+
+const daemon = createPsDaemon();
+
+function warmup() {
+  return daemon.start();
+}
+
+function shutdown() {
+  daemon.stop();
+}
 
 function runPowerShell(script, timeout = 10000) {
   return new Promise((resolve, reject) => {
@@ -48,6 +59,18 @@ async function openUrl(url) {
 
 async function mouseAction({ type, x, y }) {
   const hasCoords = Number.isFinite(Number(x)) && Number.isFinite(Number(y));
+  if (daemon.isReady || process.platform === "win32") {
+    try {
+      await daemon.call("click", {
+        kind: type,
+        x: hasCoords ? Math.round(x) : null,
+        y: hasCoords ? Math.round(y) : null,
+      });
+      return;
+    } catch {
+      // Fallback below
+    }
+  }
   const moveLine = hasCoords ? `[WinMouse]::SetCursorPos(${Math.round(x)}, ${Math.round(y)}) | Out-Null;` : "";
 
   let flags = "0x0002; [WinMouse]::mouse_event(0x0004, 0, 0, 0, [UIntPtr]::Zero)"; // left down/up
@@ -80,6 +103,14 @@ ${clickCalls}
 
 async function scrollScreen(direction = "down", amount = 5) {
   const delta = (direction === "up" ? 1 : -1) * 120 * Math.max(1, Math.min(20, Number(amount) || 5));
+  if (process.platform === "win32") {
+    try {
+      await daemon.call("scroll", { delta });
+      return;
+    } catch {
+      // Fallback below
+    }
+  }
   const script = `
 Add-Type -TypeDefinition @"
 using System;
@@ -101,6 +132,12 @@ async function sendKeys(keys) {
   };
   if (Object.hasOwn(mediaVks, keys)) {
     const vk = mediaVks[keys];
+    try {
+      await daemon.call("vk", { vk });
+      return;
+    } catch {
+      // Fallback below
+    }
     await runPowerShell(`
 Add-Type -TypeDefinition @"
 using System;
@@ -113,6 +150,12 @@ public static class WinKey {
 [WinKey]::keybd_event(${vk}, 0, 2, [UIntPtr]::Zero);
 `);
     return;
+  }
+  try {
+    await daemon.call("keys", { keys });
+    return;
+  } catch {
+    // Fallback below
   }
   const safe = escapePsSingle(keys);
   await runPowerShell(`
@@ -127,7 +170,12 @@ async function typeText(text) {
 }
 
 async function showDesktop() {
-  await runPowerShell(`(New-Object -ComObject Shell.Application).ToggleDesktop()`);
+  try {
+    await daemon.call("desktop");
+    return;
+  } catch {
+    await runPowerShell(`(New-Object -ComObject Shell.Application).ToggleDesktop()`);
+  }
 }
 
 async function saveScreenshot(nativeImage) {
@@ -140,17 +188,30 @@ async function saveScreenshot(nativeImage) {
 }
 
 async function getCursorPos() {
-  const out = await runPowerShell(`
+  try {
+    const out = await daemon.call("cursor");
+    const [x, y] = String(out).split(",").map(Number);
+    return { x: x || 0, y: y || 0 };
+  } catch {
+    const out = await runPowerShell(`
 Add-Type -AssemblyName System.Windows.Forms
 $p = [System.Windows.Forms.Cursor]::Position
 "$($p.X),$($p.Y)"
 `);
-  const [x, y] = out.split(",").map(Number);
-  return { x: x || 0, y: y || 0 };
+    const [x, y] = out.split(",").map(Number);
+    return { x: x || 0, y: y || 0 };
+  }
 }
 
 async function arrangeWindow(action) {
   const { op, target, secondTarget } = action;
+  try {
+    await daemon.call("arrange", { mode: op, target: target || "", secondTarget: secondTarget || "" });
+    return;
+  } catch (err) {
+    if (String(err.message || "").includes("Window nahi mili")) throw err;
+    // Fallback below
+  }
   const safeTarget = escapePsSingle(target || "");
   const safeSecond = escapePsSingle(secondTarget || "");
 
@@ -242,4 +303,6 @@ module.exports = {
   getBatteryStatus,
   getWifiStatus,
   lockScreen,
+  warmup,
+  shutdown,
 };

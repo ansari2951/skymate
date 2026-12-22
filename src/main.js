@@ -135,7 +135,7 @@ async function yieldFocusToActiveApp(actionType) {
     yielded = true;
   }
   if (yielded) {
-    await new Promise((r) => setTimeout(r, 250));
+    await new Promise((r) => setTimeout(r, 80));
   }
 }
 
@@ -346,22 +346,26 @@ function createTray() {
 
 async function captureScreen() {
   const primary = screen.getPrimaryDisplay();
-  const { width, height } = primary.size;
-  const scaleFactor = primary.scaleFactor || 1;
+  const realW = Math.round(primary.size.width * (primary.scaleFactor || 1));
+  const realH = Math.round(primary.size.height * (primary.scaleFactor || 1));
+  const maxW = 1280;
+  const thumbW = Math.min(realW, maxW);
+  const thumbH = Math.round((realH / realW) * thumbW);
+
   const sources = await desktopCapturer.getSources({
     types: ["screen"],
-    thumbnailSize: {
-      width: Math.round(width * scaleFactor),
-      height: Math.round(height * scaleFactor),
-    },
+    thumbnailSize: { width: thumbW, height: thumbH },
   });
   if (!sources.length) throw new Error("Screen capture failed.");
   const thumb = sources[0].thumbnail;
+  const sz = thumb.getSize();
   return {
     nativeImage: thumb,
-    jpegBase64: thumb.toJPEG(72).toString("base64"),
-    width: thumb.getSize().width,
-    height: thumb.getSize().height,
+    jpegBase64: thumb.toJPEG(62).toString("base64"),
+    width: sz.width,
+    height: sz.height,
+    scaleX: realW / sz.width,
+    scaleY: realH / sz.height,
   };
 }
 
@@ -702,6 +706,11 @@ async function runCommand(rawInput) {
         break;
       }
 
+      if (["click", "double_click", "right_click"].includes(action.type)) {
+        if (Number.isFinite(Number(action.x))) action.x = Math.round(Number(action.x) * (shot.scaleX || 1));
+        if (Number.isFinite(Number(action.y))) action.y = Math.round(Number(action.y) * (shot.scaleY || 1));
+      }
+
       // Smart UI-Automation snapping: if AI named a button/control, verify its exact center on Windows.
       if (
         process.platform === "win32" &&
@@ -751,7 +760,7 @@ async function runCommand(rawInput) {
       history.push(`${action.type} -> ${summary}`);
       addLog("action", summary);
       setStatus("working", summary);
-      await new Promise((r) => setTimeout(r, 700));
+      await new Promise((r) => setTimeout(r, 280));
     }
 
     isRunning = false;
@@ -887,6 +896,7 @@ function dictateOnce() {
 
 app.whenReady().then(() => {
   configStore = createConfigStore(app.getPath("userData"), safeStorage);
+  win.warmup?.().catch(() => {});
   createTray();
   createDashboard();
   createFloatingBar();
@@ -1013,6 +1023,7 @@ app.on("will-quit", () => {
   stopDictation();
   stopSpeaking();
   reminders.clearAll();
+  win.shutdown?.();
   if (liveSession) liveSession.stop();
   hideNumberOverlay();
 });
