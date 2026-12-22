@@ -9,6 +9,8 @@ const { createContextMemory } = require("../src/context-memory");
 const { compareVersions, checkForUpdates } = require("../src/updates");
 const { createDoubleSpaceDetector } = require("../src/double-space");
 const { buildGeminiLiveUrl, buildSetupPayload } = require("../src/realtime");
+const { providerIds, listPublicProviders, validateApiKeyFormat } = require("../src/providers");
+const { getPlatformController } = require("../src/platforms");
 
 test("local Hinglish commands parse correctly", () => {
   assert.deepEqual(parseCommand("Notepad kholo")[0].type, "open_app");
@@ -160,4 +162,26 @@ test("realtime helper builds Gemini Live URL and payload", () => {
   const payload = buildSetupPayload({ language: "roman_urdu" });
   assert.match(payload.setup.model, /^models\//);
   assert.match(payload.setup.systemInstruction.parts[0].text, /Roman Urdu/);
+});
+
+test("providers registry exposes 11 providers and validates key prefixes", () => {
+  assert.ok(providerIds.length >= 11);
+  const list = listPublicProviders();
+  assert.equal(list.length, providerIds.length);
+  assert.ok(providerIds.includes("gemini"));
+  assert.ok(providerIds.includes("groq"));
+  assert.ok(providerIds.includes("deepseek"));
+  assert.ok(providerIds.includes("ollama"));
+  assert.ok(providerIds.includes("custom"));
+
+  assert.equal(validateApiKeyFormat("openrouter", "sk-or-123").ok, true);
+  assert.equal(validateApiKeyFormat("openrouter", "bad-key").ok, false);
+  assert.equal(validateApiKeyFormat("gemini", "sk-wrong").ok, false);
+  assert.equal(validateApiKeyFormat("vercel", "vck_abc").ok, true);
+});
+
+test("platform adapter selector resolves Windows controller", () => {
+  const win = getPlatformController("win32");
+  assert.equal(typeof win.openApp, "function");
+  assert.equal(typeof win.arrangeWindow, "function");
 });

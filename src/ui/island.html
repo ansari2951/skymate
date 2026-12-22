@@ -1,0 +1,60 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>SkyMate Island</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      padding: 0;
+      background: transparent;
+      font-family: "Segoe UI", system-ui, sans-serif;
+      overflow: hidden;
+    }
+    .pill {
+      margin: 6px auto 0;
+      width: 240px;
+      height: 36px;
+      border-radius: 999px;
+      background: rgba(12, 13, 16, 0.96);
+      border: 1px solid #2b313c;
+      display: flex;
+      align-items: center;
+      gap: 9px;
+      padding: 0 12px;
+      color: #f4f4f6;
+      box-shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+      cursor: pointer;
+    }
+    .dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: #52c7a4;
+      flex-shrink: 0;
+    }
+    .dot.working { background: #60a5fa; animation: pulse 0.9s infinite; }
+    .dot.error { background: #ef4444; }
+    @keyframes pulse {
+      0%, 100% { transform: scale(1); opacity: 1; }
+      50% { transform: scale(1.4); opacity: 0.65; }
+    }
+    .label {
+      font-size: 12px;
+      font-weight: 600;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex: 1;
+    }
+  </style>
+</head>
+<body>
+  <div class="pill" id="pill" title="Open SkyMate">
+    <span class="dot" id="dot"></span>
+    <span class="label" id="label">SkyMate Ready</span>
+  </div>
+  <script src="island.js"></script>
+</body>
+</html>

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Welcome to SkyMate</title>
+  <link rel="stylesheet" href="styles.css" />
+  <style>
+    body { padding: 28px; display: flex; flex-direction: column; justify-content: center; }
+    .wizard { max-width: 480px; margin: 0 auto; width: 100%; }
+  </style>
+</head>
+<body>
+  <div class="wizard">
+    <h1 class="hero-title" style="font-size:26px">Welcome to SkyMate</h1>
+    <p class="hero-sub" style="margin-bottom:18px">30-second quick setup — Roman Urdu, Hinglish, Hindi ya English.</p>
+
+    <div class="card">
+      <label class="field">
+        1. Preferred Language
+        <select id="setup-lang">
+          <option value="roman_urdu">Roman Urdu (Latin letters)</option>
+          <option value="hinglish">Hinglish (Latin letters)</option>
+          <option value="english">English</option>
+          <option value="hindi">Hindi</option>
+        </select>
+      </label>
+
+      <label class="field">
+        2. Theme
+        <select id="setup-theme">
+          <option value="dark">Dark (Default)</option>
+          <option value="light">Light</option>
+          <option value="auto">Auto (OS)</option>
+        </select>
+      </label>
+
+      <label class="field">
+        3. Default AI Provider (optional — local commands are free!)
+        <select id="setup-provider"></select>
+      </label>
+
+      <div class="row" style="justify-content:flex-end;margin-top:6px">
+        <button id="setup-done" class="primary">Start SkyMate →</button>
+      </div>
+    </div>
+  </div>
+  <script src="setup.js"></script>
+</body>
+</html>

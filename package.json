@@ -1,7 +1,7 @@
 {
   "name": "skymate",
   "productName": "SkyMate",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "private": true,
   "description": "Hindi, English & Hinglish desktop voice assistant for Windows",
   "main": "src/main.js",

@@ -1,9 +1,9 @@
-// Secure config storage for Awaaz.
-// API keys are encrypted with Electron safeStorage (OS DPAPI on Windows)
-// and never stored in plain text when OS encryption is available.
+// Secure config storage for SkyMate (supports 11 AI providers + custom base URL).
+// API keys are encrypted with Electron safeStorage (OS DPAPI on Windows).
 
 const fs = require("node:fs");
 const path = require("node:path");
+const { providerIds, defaultModels, validateApiKeyFormat } = require("./providers");
 
 const defaultTasks = [
   { id: "study", name: "Study Mode", command: "Notepad kholo aur YouTube pe lofi music search karo" },
@@ -14,20 +14,30 @@ const defaultTasks = [
 
 const defaults = {
   provider: "gemini",
-  models: {
-    gemini: "gemini-2.5-flash",
-    openrouter: "google/gemini-2.5-flash",
-    openai: "gpt-4o-mini",
-  },
-  approvalMode: "matters", // "all" | "matters" | "never"
-  language: "hinglish",    // "hinglish" | "roman_urdu" | "english" | "hindi"
-  theme: "dark",           // "dark" | "light" | "auto"
+  models: defaultModels(),
+  customBaseUrl: "",
+  approvalMode: "matters",
+  language: "hinglish",
+  theme: "dark",
   floatingBarEnabled: true,
   wakeWordEnabled: false,
   voiceRepliesEnabled: true,
   doubleSpaceEnabled: false,
+  onboarded: false,
   tasks: defaultTasks,
   secrets: {},
+};
+
+const envMap = {
+  gemini: "GEMINI_API_KEY",
+  openrouter: "OPENROUTER_API_KEY",
+  openai: "OPENAI_API_KEY",
+  groq: "GROQ_API_KEY",
+  deepseek: "DEEPSEEK_API_KEY",
+  mistral: "MISTRAL_API_KEY",
+  vercel: "AI_GATEWAY_API_KEY",
+  trustedrouter: "TRUSTEDROUTER_API_KEY",
+  custom: "SKYMATE_CUSTOM_API_KEY",
 };
 
 function createConfigStore(userDataDir, safeStorage) {
@@ -39,7 +49,7 @@ function createConfigStore(userDataDir, safeStorage) {
       return {
         ...defaults,
         ...parsed,
-        models: { ...defaults.models, ...(parsed.models || {}) },
+        models: { ...defaultModels(), ...(parsed.models || {}) },
         tasks: Array.isArray(parsed.tasks) ? parsed.tasks : structuredClone(defaultTasks),
         secrets: { ...(parsed.secrets || {}) },
       };
@@ -55,9 +65,12 @@ function createConfigStore(userDataDir, safeStorage) {
 
   function getPublic() {
     const cfg = loadRaw();
+    const keysSaved = {};
+    for (const id of providerIds) keysSaved[id] = Boolean(cfg.secrets[id]);
     return {
-      provider: cfg.provider,
+      provider: providerIds.includes(cfg.provider) ? cfg.provider : "gemini",
       models: cfg.models,
+      customBaseUrl: cfg.customBaseUrl || "",
       approvalMode: cfg.approvalMode,
       language: cfg.language,
       theme: cfg.theme || "dark",
@@ -65,24 +78,17 @@ function createConfigStore(userDataDir, safeStorage) {
       wakeWordEnabled: Boolean(cfg.wakeWordEnabled),
       voiceRepliesEnabled: cfg.voiceRepliesEnabled !== false,
       doubleSpaceEnabled: Boolean(cfg.doubleSpaceEnabled),
+      onboarded: Boolean(cfg.onboarded),
       tasks: cfg.tasks || defaultTasks,
-      keysSaved: {
-        gemini: Boolean(cfg.secrets.gemini),
-        openrouter: Boolean(cfg.secrets.openrouter),
-        openai: Boolean(cfg.secrets.openai),
-      },
+      keysSaved,
       encryptionAvailable: Boolean(safeStorage?.isEncryptionAvailable?.()),
     };
   }
 
   function getApiKey(provider) {
     const cfg = loadRaw();
-    const envMap = {
-      gemini: process.env.GEMINI_API_KEY,
-      openrouter: process.env.OPENROUTER_API_KEY,
-      openai: process.env.OPENAI_API_KEY,
-    };
-    if (envMap[provider]) return envMap[provider];
+    const envName = envMap[provider];
+    if (envName && process.env[envName]) return process.env[envName];
 
     const stored = cfg.secrets[provider];
     if (!stored) return "";
@@ -93,17 +99,20 @@ function createConfigStore(userDataDir, safeStorage) {
     return stored;
   }
 
-  function saveSettings(input) {
+  function saveSettings(input = {}) {
     const cfg = loadRaw();
-    if (input.provider && ["gemini", "openrouter", "openai"].includes(input.provider)) {
+    if (input.provider && providerIds.includes(input.provider)) {
       cfg.provider = input.provider;
     }
     if (input.models && typeof input.models === "object") {
-      for (const p of ["gemini", "openrouter", "openai"]) {
+      for (const p of providerIds) {
         if (typeof input.models[p] === "string" && input.models[p].trim()) {
           cfg.models[p] = input.models[p].trim();
         }
       }
+    }
+    if (typeof input.customBaseUrl === "string") {
+      cfg.customBaseUrl = input.customBaseUrl.trim().replace(/\/+$/, "");
     }
     if (input.approvalMode && ["all", "matters", "never"].includes(input.approvalMode)) {
       cfg.approvalMode = input.approvalMode;
@@ -114,9 +123,12 @@ function createConfigStore(userDataDir, safeStorage) {
     if (input.theme && ["dark", "light", "auto"].includes(input.theme)) {
       cfg.theme = input.theme;
     }
-    if (typeof input.floatingBarEnabled === "boolean") {
-      cfg.floatingBarEnabled = input.floatingBarEnabled;
-    }
+    if (typeof input.floatingBarEnabled === "boolean") cfg.floatingBarEnabled = input.floatingBarEnabled;
+    if (typeof input.wakeWordEnabled === "boolean") cfg.wakeWordEnabled = input.wakeWordEnabled;
+    if (typeof input.voiceRepliesEnabled === "boolean") cfg.voiceRepliesEnabled = input.voiceRepliesEnabled;
+    if (typeof input.doubleSpaceEnabled === "boolean") cfg.doubleSpaceEnabled = input.doubleSpaceEnabled;
+    if (typeof input.onboarded === "boolean") cfg.onboarded = input.onboarded;
+
     if (Array.isArray(input.tasks)) {
       cfg.tasks = input.tasks
         .filter((t) => t && typeof t.name === "string" && typeof t.command === "string" && t.name.trim() && t.command.trim())
@@ -126,27 +138,23 @@ function createConfigStore(userDataDir, safeStorage) {
           command: t.command.trim().slice(0, 300),
         }));
     }
-    if (typeof input.wakeWordEnabled === "boolean") {
-      cfg.wakeWordEnabled = input.wakeWordEnabled;
-    }
-    if (typeof input.voiceRepliesEnabled === "boolean") {
-      cfg.voiceRepliesEnabled = input.voiceRepliesEnabled;
-    }
-    if (typeof input.doubleSpaceEnabled === "boolean") {
-      cfg.doubleSpaceEnabled = input.doubleSpaceEnabled;
-    }
-    if (input.clearKey && ["gemini", "openrouter", "openai"].includes(input.clearKey)) {
+
+    if (input.clearKey && providerIds.includes(input.clearKey)) {
       delete cfg.secrets[input.clearKey];
     }
-    if (input.apiKey && input.provider && ["gemini", "openrouter", "openai"].includes(input.provider)) {
+
+    if (input.apiKey && cfg.provider && providerIds.includes(cfg.provider)) {
       const key = String(input.apiKey).trim();
       if (key) {
+        const fmt = validateApiKeyFormat(cfg.provider, key);
+        if (!fmt.ok) throw new Error(fmt.error);
         if (!safeStorage?.isEncryptionAvailable?.()) {
-          throw new Error("OS encryption is unavailable on this device. Set environment variable instead.");
+          throw new Error("OS encryption unavailable on this device. Set environment variable instead.");
         }
-        cfg.secrets[input.provider] = "enc:" + safeStorage.encryptString(key).toString("base64");
+        cfg.secrets[cfg.provider] = "enc:" + safeStorage.encryptString(key).toString("base64");
       }
     }
+
     saveRaw(cfg);
     return getPublic();
   }

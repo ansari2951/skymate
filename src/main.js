@@ -22,12 +22,17 @@ const { planNextAction, testConnection } = require("./ai");
 const { createContextMemory } = require("./context-memory");
 const { checkForUpdates } = require("./updates");
 const { createRealtimeSession } = require("./realtime");
-const win = require("./windows-control");
+const { listPublicProviders, getProvider } = require("./providers");
+const { getPlatformController } = require("./platforms");
+const win = getPlatformController();
 const pkg = require("../package.json");
 
 let dashboardWin = null;
 let barWin = null;
 let overlayWin = null;
+let islandWin = null;
+let coachWin = null;
+let setupWin = null;
 let tray = null;
 let configStore = null;
 let wakeProc = null;
@@ -40,7 +45,7 @@ const memory = createContextMemory();
 const activityLog = [];
 
 function emit(channel, payload) {
-  for (const w of [dashboardWin, barWin]) {
+  for (const w of [dashboardWin, barWin, islandWin, coachWin]) {
     if (w && !w.isDestroyed()) w.webContents.send(channel, payload);
   }
 }
@@ -185,6 +190,78 @@ function numberToPoint(n) {
   };
 }
 
+function createIslandWindow() {
+  if (islandWin && !islandWin.isDestroyed()) return islandWin;
+  const { width } = screen.getPrimaryDisplay().workAreaSize;
+  islandWin = new BrowserWindow({
+    width: 260,
+    height: 48,
+    x: Math.round((width - 260) / 2),
+    y: 4,
+    frame: false,
+    transparent: true,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    resizable: false,
+    show: false,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  islandWin.loadFile(path.join(__dirname, "ui", "island.html"));
+  return islandWin;
+}
+
+function toggleIsland() {
+  const isl = createIslandWindow();
+  if (isl.isVisible()) isl.hide();
+  else isl.showInactive();
+}
+
+function openCoachWindow() {
+  if (coachWin && !coachWin.isDestroyed()) {
+    coachWin.show();
+    coachWin.focus();
+    return;
+  }
+  coachWin = new BrowserWindow({
+    width: 720,
+    height: 520,
+    title: "SkyMate Coach",
+    icon: getAppIcon(),
+    backgroundColor: "#141416",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  coachWin.loadFile(path.join(__dirname, "ui", "coach.html"));
+}
+
+function openSetupWindow() {
+  if (setupWin && !setupWin.isDestroyed()) {
+    setupWin.show();
+    setupWin.focus();
+    return;
+  }
+  setupWin = new BrowserWindow({
+    width: 560,
+    height: 480,
+    title: "Welcome to SkyMate",
+    icon: getAppIcon(),
+    backgroundColor: "#141416",
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  setupWin.loadFile(path.join(__dirname, "ui", "setup.html"));
+}
+
 function createFloatingBar() {
   if (barWin && !barWin.isDestroyed()) return barWin;
   const display = screen.getPrimaryDisplay().workAreaSize;
@@ -226,6 +303,9 @@ function createTray() {
   const menu = Menu.buildFromTemplate([
     { label: "Open SkyMate Dashboard", click: () => createDashboard() },
     { label: "Toggle Floating Bar (Ctrl+Space)", click: () => toggleFloatingBar() },
+    { label: "Toggle Island Status Pill", click: () => toggleIsland() },
+    { label: "Open Coach (Commands)", click: () => openCoachWindow() },
+    { label: "Setup Wizard", click: () => openSetupWindow() },
     { label: "Stop Current Task (Esc)", click: () => stopTask() },
     { type: "separator" },
     {
@@ -454,9 +534,10 @@ async function runCommand(rawInput) {
 
     // 2. Fall back to AI Vision Agent loop
     const cfg = configStore.getPublic();
+    const providerInfo = getProvider(cfg.provider);
     const apiKey = configStore.getApiKey(cfg.provider);
-    if (!apiKey) {
-      const msg = "Yeh local command nahi hai. Iske liye Connections mein Gemini/OpenRouter/OpenAI API key add karo.";
+    if (providerInfo.requiresKey && !apiKey) {
+      const msg = `${providerInfo.name} API key missing hai. Connections mein jaakar key add karo.`;
       addLog("error", msg);
       setStatus("error", msg);
       isRunning = false;
@@ -498,6 +579,7 @@ async function runCommand(rawInput) {
         provider: cfg.provider,
         apiKey,
         model: cfg.models[cfg.provider],
+        customBaseUrl: cfg.customBaseUrl,
         goal: input,
         history,
         imageBase64: shot.jpegBase64,
@@ -685,6 +767,10 @@ app.whenReady().then(() => {
   }
 
   ipcMain.handle("get-config", () => configStore.getPublic());
+  ipcMain.handle("list-providers", () => listPublicProviders());
+  ipcMain.handle("open-coach", () => openCoachWindow());
+  ipcMain.handle("open-setup", () => openSetupWindow());
+  ipcMain.handle("toggle-island", () => toggleIsland());
   ipcMain.handle("get-logs", () => activityLog);
   ipcMain.handle("clear-logs", () => {
     activityLog.length = 0;
@@ -761,12 +847,17 @@ app.whenReady().then(() => {
     emit("config-updated", updated);
     return updated;
   });
-  ipcMain.handle("test-connection", async (_e, { provider, model }) => {
+  ipcMain.handle("test-connection", async (_e, { provider, model, customBaseUrl }) => {
     const cfg = configStore.getPublic();
     const targetProvider = provider || cfg.provider;
     const apiKey = configStore.getApiKey(targetProvider);
     const targetModel = model || cfg.models[targetProvider];
-    return await testConnection({ provider: targetProvider, apiKey, model: targetModel });
+    return await testConnection({
+      provider: targetProvider,
+      apiKey,
+      model: targetModel,
+      customBaseUrl: customBaseUrl ?? cfg.customBaseUrl,
+    });
   });
   ipcMain.handle("run-command", (_e, text) => runCommand(text));
   ipcMain.handle("stop-task", () => {

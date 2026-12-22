@@ -2,6 +2,7 @@
 // Returns strict single-step JSON actions grounded in the current screenshot.
 
 const { romanize } = require("./hinglish");
+const { getProvider } = require("./providers");
 
 function buildSystemPrompt({ screenWidth, screenHeight, language = "hinglish" }) {
   const langRule =
@@ -117,6 +118,7 @@ async function planNextAction({
   provider,
   apiKey,
   model,
+  customBaseUrl,
   goal,
   history = [],
   imageBase64,
@@ -125,8 +127,9 @@ async function planNextAction({
   language = "hinglish",
   signal,
 }) {
-  if (!apiKey) {
-    throw new Error(`${provider} API key missing hai. Settings mein jaakar API key add karo.`);
+  const info = getProvider(provider);
+  if (info.requiresKey && !apiKey) {
+    throw new Error(`${info.name} API key missing hai. Connections mein jaakar API key add karo.`);
   }
   const systemPrompt = buildSystemPrompt({ screenWidth, screenHeight, language });
   const historyText = history.length
@@ -135,31 +138,28 @@ async function planNextAction({
   const userText = `User goal: ${goal}${historyText}\nChoose the single next best action as JSON.`;
 
   let rawText;
-  if (provider === "gemini") {
-    rawText = await callGemini({ apiKey, model, systemPrompt, userText, imageBase64, signal });
-  } else if (provider === "openrouter") {
-    rawText = await callOpenAiCompatible({
-      baseUrl: "https://openrouter.ai/api/v1",
+  if (info.kind === "gemini") {
+    rawText = await callGemini({
       apiKey,
-      model,
-      systemPrompt,
-      userText,
-      imageBase64,
-      extraHeaders: { "X-Title": "SkyMate Desktop Assistant" },
-      signal,
-    });
-  } else if (provider === "openai") {
-    rawText = await callOpenAiCompatible({
-      baseUrl: "https://api.openai.com/v1",
-      apiKey,
-      model,
+      model: model || info.defaultModel,
       systemPrompt,
       userText,
       imageBase64,
       signal,
     });
   } else {
-    throw new Error(`Unknown provider: ${provider}`);
+    const baseUrl = info.id === "custom" ? String(customBaseUrl || "").replace(/\/+$/, "") : info.baseUrl;
+    if (!baseUrl) throw new Error("Custom API Base URL set nahi hai (Connections mein add karo).");
+    rawText = await callOpenAiCompatible({
+      baseUrl,
+      apiKey: apiKey || "local",
+      model: model || info.defaultModel,
+      systemPrompt,
+      userText,
+      imageBase64,
+      extraHeaders: info.headers,
+      signal,
+    });
   }
 
   const action = extractJson(rawText);
@@ -169,32 +169,28 @@ async function planNextAction({
   return action;
 }
 
-async function testConnection({ provider, apiKey, model }) {
-  if (!apiKey) throw new Error("Pehle API key daalo.");
+async function testConnection({ provider, apiKey, model, customBaseUrl }) {
+  const info = getProvider(provider);
+  if (info.requiresKey && !apiKey) throw new Error("Pehle API key daalo.");
   const systemPrompt = 'Reply with JSON: {"ok":true,"reply":"Connected!"}';
   const userText = "Say connected.";
   let raw;
-  if (provider === "gemini") {
-    raw = await callGemini({ apiKey, model, systemPrompt, userText });
-  } else if (provider === "openrouter") {
-    raw = await callOpenAiCompatible({
-      baseUrl: "https://openrouter.ai/api/v1",
-      apiKey,
-      model,
-      systemPrompt,
-      userText,
-    });
+  if (info.kind === "gemini") {
+    raw = await callGemini({ apiKey, model: model || info.defaultModel, systemPrompt, userText });
   } else {
+    const baseUrl = info.id === "custom" ? String(customBaseUrl || "").replace(/\/+$/, "") : info.baseUrl;
+    if (!baseUrl) throw new Error("Custom API Base URL daalo.");
     raw = await callOpenAiCompatible({
-      baseUrl: "https://api.openai.com/v1",
-      apiKey,
-      model,
+      baseUrl,
+      apiKey: apiKey || "local",
+      model: model || info.defaultModel,
       systemPrompt,
       userText,
+      extraHeaders: info.headers,
     });
   }
   const parsed = extractJson(raw);
-  return { ok: true, message: parsed.reply || `${provider} (${model}) connected!` };
+  return { ok: true, message: parsed.reply || `${info.name} (${model || info.defaultModel}) connected!` };
 }
 
 module.exports = { planNextAction, testConnection, extractJson, buildSystemPrompt };

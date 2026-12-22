@@ -1,6 +1,7 @@
 const $ = (id) => document.getElementById(id);
 
 let currentConfig = null;
+let providerList = [];
 let allLogs = [];
 
 const heroCopy = {
@@ -65,11 +66,36 @@ function updateHeaderAndHero() {
   applyTheme(currentConfig.theme || "dark");
 }
 
+function populateProviders() {
+  const headerSel = $("header-provider");
+  const formSel = $("provider-select");
+  headerSel.innerHTML = "";
+  formSel.innerHTML = "";
+  for (const p of providerList) {
+    const o1 = document.createElement("option");
+    o1.value = p.id;
+    o1.textContent = p.name;
+    headerSel.appendChild(o1);
+    const o2 = document.createElement("option");
+    o2.value = p.id;
+    o2.textContent = p.name;
+    formSel.appendChild(o2);
+  }
+}
+
 function syncConnectionForm() {
   if (!currentConfig) return;
   const p = $("provider-select").value;
-  $("model-input").value = currentConfig.models[p] || "";
-  $("key-state").textContent = currentConfig.keysSaved[p] ? "(Saved securely)" : "(Not set)";
+  const info = providerList.find((x) => x.id === p);
+  $("model-input").value = currentConfig.models[p] || info?.defaultModel || "";
+  $("custom-url-wrap").style.display = info?.isCustom ? "flex" : "none";
+  $("custom-url-input").value = currentConfig.customBaseUrl || "";
+  $("key-input").placeholder = info?.keyHint || "Paste API key";
+  $("key-state").textContent = currentConfig.keysSaved[p]
+    ? "(Saved securely)"
+    : info?.isLocal
+    ? "(No key required)"
+    : "(Not set)";
   $("approval-select").value = currentConfig.approvalMode;
 }
 
@@ -143,6 +169,8 @@ function updateStatus(status) {
 }
 
 async function init() {
+  providerList = await window.awaaz.listProviders();
+  populateProviders();
   currentConfig = await window.awaaz.getConfig();
   $("provider-select").value = currentConfig.provider;
   updateHeaderAndHero();
@@ -152,6 +180,9 @@ async function init() {
   allLogs = await window.awaaz.getLogs();
   renderLogs();
 }
+
+$("open-coach-btn").addEventListener("click", () => window.awaaz.openCoach());
+$("toggle-island-btn").addEventListener("click", () => window.awaaz.toggleIsland());
 
 // Theme buttons
 for (const btn of document.querySelectorAll(".theme-btn")) {
@@ -285,6 +316,7 @@ $("save-conn-btn").addEventListener("click", async () => {
     currentConfig = await window.awaaz.saveConfig({
       provider,
       models: { [provider]: model },
+      customBaseUrl: $("custom-url-input").value.trim(),
       apiKey: apiKey || undefined,
       approvalMode,
     });
@@ -303,6 +335,7 @@ $("test-conn-btn").addEventListener("click", async () => {
     const res = await window.awaaz.testConnection({
       provider: $("provider-select").value,
       model: $("model-input").value.trim(),
+      customBaseUrl: $("custom-url-input").value.trim(),
     });
     $("conn-msg").textContent = res.message;
   } catch (err) {

@@ -2,6 +2,10 @@ const { contextBridge, ipcRenderer } = require("electron");
 
 contextBridge.exposeInMainWorld("awaaz", {
   getConfig: () => ipcRenderer.invoke("get-config"),
+  listProviders: () => ipcRenderer.invoke("list-providers"),
+  openCoach: () => ipcRenderer.invoke("open-coach"),
+  openSetup: () => ipcRenderer.invoke("open-setup"),
+  toggleIsland: () => ipcRenderer.invoke("toggle-island"),
   getLogs: () => ipcRenderer.invoke("get-logs"),
   clearLogs: () => ipcRenderer.invoke("clear-logs"),
   clearMemory: () => ipcRenderer.invoke("clear-memory"),
