@@ -35,6 +35,9 @@ test("local Hinglish commands parse correctly", () => {
 
 test("Roman Urdu commands parse correctly", () => {
   assert.equal(parseCommand("Chrome khol dein")[0].app, "chrome");
+  assert.equal(parseCommand("yaar zara chrome khol")[0].app, "chrome");
+  assert.equal(parseCommand("bhai notepad open kar do")[0].app, "notepad");
+  assert.equal(parseCommand("salam")[0].type, "done");
   assert.equal(parseCommand("awaz barhao")[0].keys, "{VOLUME_UP}");
   assert.equal(parseCommand("awaz kam karo")[0].keys, "{VOLUME_DOWN}");
   assert.equal(parseCommand("awaz band karo")[0].keys, "{VOLUME_MUTE}");

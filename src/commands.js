@@ -2,6 +2,17 @@
 // Works completely offline with zero API key required.
 
 const wakePrefix = /^(?:(?:hey|hi|hello|okay|ok)\s+)?(?:skymate|sky\s*mate|awaaz|jiwa)[,\s]+/i;
+const fillerPrefix = /^(?:(?:yaar|yar|bhai|bro|please|plz|zara|kindly|ab|phir|acha|suno|listen)\s+)+/i;
+const fillerSuffix = /\s+(?:yaar|yar|bhai|bro|please|plz|na|zara|jaldi|abhi)$/i;
+
+function stripFillers(s) {
+  return String(s || "")
+    .trim()
+    .replace(wakePrefix, "")
+    .replace(fillerPrefix, "")
+    .replace(fillerSuffix, "")
+    .trim();
+}
 
 const exactActions = {
   "neeche karo": { type: "scroll", direction: "down", label: "Neeche scroll kar raha hoon" },
@@ -77,6 +88,14 @@ const exactActions = {
   "show numbers": { type: "show_numbers", label: "Showing numbered badges (1-16)" },
   "numbers band karo": { type: "hide_numbers", label: "Numbers chhupa diye" },
   "hide numbers": { type: "hide_numbers", label: "Hidden numbered badges" },
+
+  "salam": { type: "done", reply: "Walaikum Assalam! Main SkyMate hoon, kya madad karoon?" },
+  "assalam o alaikum": { type: "done", reply: "Walaikum Assalam! Main SkyMate hoon, kya kaam karna hai?" },
+  "assalamualaikum": { type: "done", reply: "Walaikum Assalam! Bataiye kya karoon?" },
+  "hello": { type: "done", reply: "Hello! Main SkyMate hoon, boliye kya karna hai?" },
+  "hi": { type: "done", reply: "Hi! Main SkyMate hoon, boliye kya kaam hai?" },
+  "kya haal hai": { type: "done", reply: "Alhamdulillah bilkul theek! Aap batayein kya kaam karna hai?" },
+  "kaise ho": { type: "done", reply: "Main bilkul theek hoon! Aaj kya karna hai?" },
 };
 
 const appMap = {
@@ -136,7 +155,7 @@ function splitCommand(input) {
 }
 
 function parseSingle(raw) {
-  const text = String(raw || "").trim().replace(wakePrefix, "");
+  const text = stripFillers(raw);
   if (!text) return null;
 
   // Preserve original casing for typed text
@@ -145,7 +164,7 @@ function parseSingle(raw) {
     return { type: "type_text", text: typeMatch[1], label: `Typing: "${typeMatch[1].slice(0, 40)}"` };
   }
 
-  const clean = text.toLowerCase().replace(/[.!?।]+$/u, "").trim();
+  const clean = text.toLowerCase().replace(/[.!?।]+$/u, "").replace(fillerSuffix, "").trim();
 
   if (Object.hasOwn(exactActions, clean)) {
     return { ...exactActions[clean] };
@@ -243,9 +262,9 @@ function parseSingle(raw) {
     }
   }
 
-  // Open local Windows apps: "notepad kholo", "open chrome", "calculator khol do", "chrome khol dein"
-  const openFront = /^(?:ab\s+|phir\s+)?(?:open|launch|start)\s+(.+)$/i.exec(clean);
-  const openBack = /^(?:ab\s+|phir\s+)?(.+?)\s+(?:ko\s+|को\s+)?(?:kholo|khol lo|khol do|khol de|khol dein|khol dain|open karo|open kar do|open kar dein|खोलो|खोल दो)$/i.exec(clean);
+  // Open local Windows apps: "notepad kholo", "open chrome", "calculator khol", "chrome khol dein"
+  const openFront = /^(?:open|launch|start|kholo|khol|chala|chalao)\s+(.+)$/i.exec(clean);
+  const openBack = /^(.+?)\s+(?:ko\s+|को\s+)?(?:kholo|khol|khol lo|khol do|khol de|khol dein|khol dain|open karo|open kar do|open kar dein|open|launch|start|खोलो|खोल दो)$/i.exec(clean);
   const appQuery = (openFront?.[1] || openBack?.[1] || "").trim();
   if (appQuery && Object.hasOwn(appMap, appQuery)) {
     return {
