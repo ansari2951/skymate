@@ -1,7 +1,7 @@
 {
   "name": "skymate",
   "productName": "SkyMate",
-  "version": "0.5.0",
+  "version": "0.6.0",
   "private": true,
   "description": "Just say Hey SkyMate. Open-source desktop voice assistant for Windows, macOS, and Linux in Roman Urdu, Hinglish, Hindi & English.",
   "main": "src/main.js",

@@ -13,6 +13,8 @@ const { providerIds, listPublicProviders, validateApiKeyFormat } = require("../s
 const { getPlatformController } = require("../src/platforms");
 const { findBestControl } = require("../src/accessibility");
 const { extractTextFromImage } = require("../src/ocr");
+const { createTaskPlan } = require("../src/task-plan");
+const { createLoopGuard, redactSensitive } = require("../src/evidence");
 
 test("local Hinglish commands parse correctly", () => {
   assert.deepEqual(parseCommand("Notepad kholo")[0].type, "open_app");
@@ -203,4 +205,28 @@ test("realtime audio payload and OCR module export cleanly", () => {
   assert.equal(audioPayload.realtimeInput.mediaChunks[0].data, "AAECAw==");
   assert.equal(audioPayload.realtimeInput.mediaChunks[0].mimeType, "audio/pcm;rate=16000");
   assert.equal(typeof extractTextFromImage, "function");
+});
+
+test("task planner tracks progress cleanly", () => {
+  const plan = createTaskPlan("Study setup", ["Open Notepad", "Open YouTube"]);
+  plan.mark(0, "done");
+  const snap = plan.snapshot();
+  assert.equal(snap.total, 2);
+  assert.equal(snap.done, 1);
+  assert.equal(snap.percent, 50);
+  assert.equal(snap.steps[0].status, "done");
+  assert.equal(snap.steps[1].status, "pending");
+});
+
+test("loop guard stops repeated stuck actions and redacts secrets", () => {
+  const guard = createLoopGuard({ maxRepeats: 2 });
+  const click = { type: "click", x: 102, y: 198, target: "Next" };
+  assert.equal(guard.record(click).repeated, false);
+  assert.equal(guard.record(click).repeated, false);
+  assert.equal(guard.record(click).repeated, true);
+  guard.reset();
+  assert.equal(guard.record(click).repeated, false);
+
+  assert.equal(redactSensitive("my key is sk-abcdefghijklmnop1234"), "my key is [REDACTED_KEY]");
+  assert.equal(redactSensitive("card 4111111111111111"), "card [REDACTED_NUMBER]");
 });

@@ -24,6 +24,9 @@ const { checkForUpdates } = require("./updates");
 const { createRealtimeSession } = require("./realtime");
 const { listPublicProviders, getProvider } = require("./providers");
 const { getPlatformController } = require("./platforms");
+const { listControls, findBestControl } = require("./accessibility");
+const { createLoopGuard, redactSensitive } = require("./evidence");
+const { createTaskPlan } = require("./task-plan");
 const win = getPlatformController();
 const pkg = require("../package.json");
 
@@ -497,16 +500,24 @@ async function runCommand(rawInput) {
     if (localActions && localActions.length > 0) {
       let prevType = null;
       const total = localActions.length;
+      const plan = createTaskPlan(input, localActions.map((a) => a.label || a.type));
       let lastApp = null;
       let lastSite = null;
       for (let i = 0; i < total; i++) {
         const action = localActions[i];
-        if (signal.aborted) break;
+        if (signal.aborted) {
+          plan.mark(i, "skipped");
+          break;
+        }
+        plan.mark(i, "running");
+        emit("task-plan", plan.snapshot());
         // Skip focus yield if previous step just launched a new app
         if (prevType !== "open_app" && prevType !== "open_url") {
           await yieldFocusToActiveApp(action.type);
         }
         const result = await executeAction(action);
+        plan.mark(i, "done");
+        emit("task-plan", plan.snapshot());
         if (action.type === "open_app") lastApp = action.name || action.app;
         if (action.type === "open_url" && /youtube\.com/i.test(action.url)) lastSite = "youtube";
         if (action.type === "open_url" && /google\.com/i.test(action.url)) lastSite = "google";
@@ -521,8 +532,8 @@ async function runCommand(rawInput) {
         }
       }
       memory.record({
-        command: input,
-        reply: localActions[localActions.length - 1]?.label || "Done",
+        command: redactSensitive(input),
+        reply: redactSensitive(localActions[localActions.length - 1]?.label || "Done"),
         app: lastApp,
         site: lastSite,
       });
@@ -548,6 +559,7 @@ async function runCommand(rawInput) {
 
     const history = memory.summaryForAi(4);
     const maxSteps = 10;
+    const loopGuard = createLoopGuard({ maxRepeats: 2 });
     let lastCursor = null;
 
     for (let step = 1; step <= maxSteps; step++) {
@@ -594,10 +606,39 @@ async function runCommand(rawInput) {
 
       if (action.type === "done") {
         const reply = action.reply || "Kaam ho gaya!";
-        memory.record({ command: input, reply });
+        memory.record({ command: redactSensitive(input), reply: redactSensitive(reply) });
         addLog("assistant", reply);
         setStatus("done", reply);
         speakReply(reply);
+        break;
+      }
+
+      // Smart UI-Automation snapping: if AI named a button/control, verify its exact center on Windows.
+      if (
+        process.platform === "win32" &&
+        ["click", "double_click", "right_click"].includes(action.type) &&
+        action.target
+      ) {
+        try {
+          const controls = await listControls(action.target);
+          const hit = findBestControl(controls, action.target);
+          if (hit) {
+            action.x = hit.x;
+            action.y = hit.y;
+            addLog("system", `UI Automation snapped to "${hit.name}" (${hit.x}, ${hit.y})`);
+          }
+        } catch {
+          // Fall back to AI coordinates
+        }
+      }
+
+      // Anti-loop guard: prevent repeating the exact same ineffective action indefinitely.
+      const loopCheck = loopGuard.record(action);
+      if (loopCheck.repeated) {
+        const msg = "Paused · Same action baar-baar repeat ho raha tha, safely ruk gaya.";
+        addLog("system", msg);
+        setStatus("idle", msg);
+        speakReply(msg);
         break;
       }
 
