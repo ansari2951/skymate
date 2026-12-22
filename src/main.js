@@ -15,7 +15,7 @@ const {
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 
-const { parseCommand } = require("./commands");
+const { understandIntent } = require("./brain");
 const { needsApproval, validateAiAction } = require("./guard");
 const { createConfigStore } = require("./config");
 const { planNextAction, testConnection } = require("./ai");
@@ -495,8 +495,8 @@ async function runCommand(rawInput) {
       addLog("system", `Context: "${resolvedInput}"`);
     }
 
-    // 1. Try fast offline local Hinglish/Roman Urdu commands first
-    const localActions = parseCommand(resolvedInput);
+    // 1. Run SkyMate Offline Intent Brain (exact commands + fuzzy typos + Roman Urdu slang)
+    const localActions = understandIntent(resolvedInput);
     if (localActions && localActions.length > 0) {
       let prevType = null;
       const total = localActions.length;

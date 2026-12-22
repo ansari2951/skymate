@@ -15,6 +15,7 @@ const { findBestControl } = require("../src/accessibility");
 const { extractTextFromImage } = require("../src/ocr");
 const { createTaskPlan } = require("../src/task-plan");
 const { createLoopGuard, redactSensitive } = require("../src/evidence");
+const { understandIntent } = require("../src/brain");
 
 test("local Hinglish commands parse correctly", () => {
   assert.deepEqual(parseCommand("Notepad kholo")[0].type, "open_app");
@@ -232,4 +233,21 @@ test("loop guard stops repeated stuck actions and redacts secrets", () => {
 
   assert.equal(redactSensitive("my key is sk-abcdefghijklmnop1234"), "my key is [REDACTED_KEY]");
   assert.equal(redactSensitive("card 4111111111111111"), "card [REDACTED_NUMBER]");
+});
+
+test("brain understands typos, slang, and messy Roman Urdu", () => {
+  assert.equal(understandIntent("notepd open krdo")[0].app, "notepad");
+  assert.equal(understandIntent("chrom khol dy yr")[0].app, "chrome");
+  assert.equal(understandIntent("watsapp khol")[0].url, "https://web.whatsapp.com/");
+  assert.match(understandIntent("yt pe lofi song lgao")[0].url, /youtube\.com\/results\?search_query=lofi%20song/);
+  assert.match(understandIntent("google pr pakistan weather")[0].url, /google\.com\/search\?q=pakistan%20weather/);
+  assert.equal(understandIntent("screnshot ly lo")[0].type, "screenshot");
+  assert.equal(understandIntent("dsktop dikha")[0].type, "show_desktop");
+  assert.equal(understandIntent("awz kam kr")[0].keys, "{VOLUME_DOWN}");
+  assert.equal(understandIntent("chup krwa do")[0].keys, "{VOLUME_MUTE}");
+  assert.equal(understandIntent("niche kr")[0].direction, "down");
+  assert.equal(understandIntent("time kya hua")[0].type, "done");
+  assert.equal(understandIntent("date batao")[0].type, "done");
+  assert.equal(understandIntent("aoa")[0].type, "done");
+  assert.equal(understandIntent("Click the blue Submit button on the webpage"), null);
 });
