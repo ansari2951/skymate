@@ -53,6 +53,7 @@ function updateHeaderAndHero() {
   $("floating-bar-toggle").checked = currentConfig.floatingBarEnabled !== false;
   $("wake-toggle").checked = Boolean(currentConfig.wakeWordEnabled);
   $("tts-toggle").checked = currentConfig.voiceRepliesEnabled !== false;
+  $("double-space-toggle").checked = Boolean(currentConfig.doubleSpaceEnabled);
   $("lang-select").value = currentConfig.language || "hinglish";
   $("wake-quick-btn").textContent = currentConfig.wakeWordEnabled
     ? '“Hey SkyMate” active'
@@ -320,12 +321,90 @@ $("save-voice-btn").addEventListener("click", async () => {
   currentConfig = await window.awaaz.saveConfig({
     wakeWordEnabled: $("wake-toggle").checked,
     voiceRepliesEnabled: $("tts-toggle").checked,
+    doubleSpaceEnabled: $("double-space-toggle").checked,
     language: $("lang-select").value,
   });
   updateHeaderAndHero();
   $("wake-status").textContent = currentConfig.wakeWordEnabled
     ? 'Wake word: Starting “Hey SkyMate”...'
     : "Wake word: Off";
+});
+
+// Clear conversation memory
+$("clear-memory-btn").addEventListener("click", async () => {
+  await window.awaaz.clearMemory();
+  updateStatus({ state: "done", message: "Conversation memory clear ho gayi." });
+});
+
+// Double-tap Space to toggle local Mic dictation
+let lastSpaceTap = 0;
+document.addEventListener("keydown", (e) => {
+  if (!currentConfig?.doubleSpaceEnabled) return;
+  if (e.code !== "Space") return;
+  const tag = document.activeElement?.tagName;
+  if (tag === "INPUT" || tag === "TEXTAREA" || tag === "SELECT") return;
+  const now = Date.now();
+  if (lastSpaceTap && now - lastSpaceTap <= 380) {
+    lastSpaceTap = 0;
+    e.preventDefault();
+    $("mic-btn").click();
+  } else {
+    lastSpaceTap = now;
+  }
+});
+
+// In-app Update Checker
+let latestReleaseUrl = null;
+$("update-btn").addEventListener("click", async () => {
+  if (latestReleaseUrl) {
+    await window.awaaz.openExternal(latestReleaseUrl);
+    return;
+  }
+  $("update-btn").textContent = "Checking...";
+  const res = await window.awaaz.checkUpdates();
+  if (res?.updateAvailable) {
+    latestReleaseUrl = res.releaseUrl;
+    $("update-btn").textContent = `↓ v${res.latestVersion}`;
+    $("update-btn").style.borderColor = "#52c7a4";
+    $("update-btn").style.color = "#52c7a4";
+    updateStatus({ state: "done", message: `Naya update available: v${res.latestVersion}! Topbar se download karo.` });
+  } else {
+    $("update-btn").textContent = "↓ Up to date";
+    updateStatus({ state: "idle", message: res?.message || "Aap latest version use kar rahe ho!" });
+  }
+});
+
+// Gemini Live real-time session toggle
+let liveActive = false;
+$("live-btn").addEventListener("click", async () => {
+  if (liveActive) {
+    await window.awaaz.stopLive();
+    liveActive = false;
+    $("live-btn").textContent = "Start Gemini Live";
+    return;
+  }
+  const res = await window.awaaz.startLive();
+  if (res?.ok) {
+    liveActive = true;
+    $("live-btn").textContent = "Stop Gemini Live";
+    $("live-session-msg").textContent = "Gemini Live: Connecting...";
+  } else {
+    $("live-session-msg").textContent = `Gemini Live error: ${res?.error || "Failed"}`;
+  }
+});
+
+window.awaaz.onLiveStatus((s) => {
+  if (s.status === "connected") {
+    liveActive = true;
+    $("live-btn").textContent = "Stop Gemini Live";
+    $("live-session-msg").textContent = "Gemini Live: Connected (live session active)";
+  } else if (s.status === "error") {
+    $("live-session-msg").textContent = `Gemini Live error: ${s.error || "Unknown"}`;
+  } else {
+    liveActive = false;
+    $("live-btn").textContent = "Start Gemini Live";
+    $("live-session-msg").textContent = "Gemini Live: Off";
+  }
 });
 
 // Tasks

@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>SkyMate Numbers</title>
+  <style>
+    * { box-sizing: border-box; }
+    html, body {
+      margin: 0;
+      width: 100vw;
+      height: 100vh;
+      overflow: hidden;
+      background: transparent;
+      font-family: "Segoe UI", system-ui, sans-serif;
+    }
+    .grid {
+      position: fixed;
+      inset: 0;
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      grid-template-rows: repeat(4, 1fr);
+      pointer-events: none;
+    }
+    .cell {
+      display: grid;
+      place-items: center;
+      border: 1px dashed rgba(82, 199, 164, 0.25);
+    }
+    .badge {
+      min-width: 34px;
+      height: 34px;
+      padding: 0 10px;
+      border-radius: 10px;
+      background: rgba(17, 19, 24, 0.9);
+      border: 1.5px solid #52c7a4;
+      color: #f4f4f6;
+      font-size: 16px;
+      font-weight: 700;
+      display: grid;
+      place-items: center;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.45);
+    }
+  </style>
+</head>
+<body>
+  <div class="grid" id="grid"></div>
+  <script src="overlay.js"></script>
+</body>
+</html>

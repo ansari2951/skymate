@@ -76,6 +76,7 @@
         </select>
 
         <div class="topbar-right">
+          <button id="update-btn" class="stop-btn" title="Check for updates">↓ Update</button>
           <button id="mode-badge" class="mode-badge" title="Click to change approval mode">Safe mode</button>
           <span id="mic-state" class="mic-state">Mic off</span>
           <button id="stop-btn" class="stop-btn">■ Stop <kbd>Esc</kbd></button>
@@ -103,9 +104,9 @@
 
           <div class="chips">
             <button class="chip" data-cmd="Notepad kholo aur likho Meeting at 10">Take a note</button>
+            <button class="chip" data-cmd="numbers dikhao">Show numbers</button>
             <button class="chip" data-cmd="Chrome aur Notepad side by side laga do">Arrange windows</button>
             <button class="chip" data-cmd="YouTube pe lofi music search karo">Find a video</button>
-            <button class="chip" data-cmd="Screenshot lo">Screenshot lo</button>
           </div>
 
           <button id="wake-quick-btn" class="wake-link">Enable “Hey SkyMate”</button>
@@ -140,6 +141,17 @@
               </label>
             </div>
 
+            <div class="toggle-row">
+              <div>
+                <strong>Double-Space Voice Toggle</strong>
+                <div class="note">SkyMate window mein Space 2 baar jaldi dabao to Mic listening start/stop hogi.</div>
+              </div>
+              <label class="switch">
+                <input id="double-space-toggle" type="checkbox" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
             <label class="field">
               Reply Language
               <select id="lang-select">
@@ -152,8 +164,11 @@
 
             <div class="row">
               <button id="save-voice-btn" class="primary">Save Voice Settings</button>
+              <button id="live-btn" class="secondary">Start Gemini Live</button>
+              <button id="clear-memory-btn" class="secondary">Clear memory</button>
               <span id="wake-status" class="note">Wake word: Off</span>
             </div>
+            <div id="live-session-msg" class="note">Gemini Live: Off</div>
           </div>
 
           <div class="card" style="margin-top:16px">

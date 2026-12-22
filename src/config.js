@@ -25,6 +25,7 @@ const defaults = {
   floatingBarEnabled: true,
   wakeWordEnabled: false,
   voiceRepliesEnabled: true,
+  doubleSpaceEnabled: false,
   tasks: defaultTasks,
   secrets: {},
 };
@@ -63,6 +64,7 @@ function createConfigStore(userDataDir, safeStorage) {
       floatingBarEnabled: cfg.floatingBarEnabled !== false,
       wakeWordEnabled: Boolean(cfg.wakeWordEnabled),
       voiceRepliesEnabled: cfg.voiceRepliesEnabled !== false,
+      doubleSpaceEnabled: Boolean(cfg.doubleSpaceEnabled),
       tasks: cfg.tasks || defaultTasks,
       keysSaved: {
         gemini: Boolean(cfg.secrets.gemini),
@@ -129,6 +131,9 @@ function createConfigStore(userDataDir, safeStorage) {
     }
     if (typeof input.voiceRepliesEnabled === "boolean") {
       cfg.voiceRepliesEnabled = input.voiceRepliesEnabled;
+    }
+    if (typeof input.doubleSpaceEnabled === "boolean") {
+      cfg.doubleSpaceEnabled = input.doubleSpaceEnabled;
     }
     if (input.clearKey && ["gemini", "openrouter", "openai"].includes(input.clearKey)) {
       delete cfg.secrets[input.clearKey];

@@ -5,6 +5,10 @@ const { parseCommand } = require("../src/commands");
 const { romanize } = require("../src/hinglish");
 const { classifyRisk, needsApproval, validateAiAction } = require("../src/guard");
 const { extractJson } = require("../src/ai");
+const { createContextMemory } = require("../src/context-memory");
+const { compareVersions, checkForUpdates } = require("../src/updates");
+const { createDoubleSpaceDetector } = require("../src/double-space");
+const { buildGeminiLiveUrl, buildSetupPayload } = require("../src/realtime");
 
 test("local Hinglish commands parse correctly", () => {
   assert.deepEqual(parseCommand("Notepad kholo")[0].type, "open_app");
@@ -94,4 +98,66 @@ test("extractJson handles fenced and raw JSON", () => {
     type: "wait",
     ms: 500,
   });
+});
+
+test("context memory resolves follow-ups for sites and apps", () => {
+  const mem = createContextMemory();
+  mem.record({ command: "YouTube kholo", site: "youtube" });
+  assert.equal(mem.resolveFollowUp("usme naat search karo"), "youtube pe naat search karo");
+
+  mem.record({ command: "Chrome kholo", app: "chrome" });
+  assert.equal(mem.resolveFollowUp("isko left side laga do"), "chrome left side laga do");
+  assert.equal(mem.resolveFollowUp("isse minimize karo"), "chrome minimize karo");
+  assert.equal(mem.size, 2);
+
+  mem.clear();
+  assert.equal(mem.size, 0);
+});
+
+test("numbered overlay commands parse correctly", () => {
+  assert.equal(parseCommand("numbers dikhao")[0].type, "show_numbers");
+  assert.equal(parseCommand("numbers band karo")[0].type, "hide_numbers");
+  assert.equal(parseCommand("5 pe click karo")[0].type, "click_number");
+  assert.equal(parseCommand("5 pe click karo")[0].number, 5);
+  assert.equal(parseCommand("click 12")[0].number, 12);
+});
+
+test("update checker compares semver tags cleanly", async () => {
+  assert.equal(compareVersions("v0.3.0", "0.2.0"), 1);
+  assert.equal(compareVersions("0.2.0", "0.2.0"), 0);
+  assert.equal(compareVersions("0.1.9", "0.2.0"), -1);
+
+  const res = await checkForUpdates({
+    currentVersion: "0.2.0",
+    fetchFn: async () => ({
+      ok: true,
+      json: async () => ({
+        tag_name: "v0.3.0",
+        html_url: "https://github.com/ansari2951/skymate/releases/tag/v0.3.0",
+        body: "New features",
+      }),
+    }),
+  });
+  assert.equal(res.updateAvailable, true);
+  assert.equal(res.latestVersion, "0.3.0");
+});
+
+test("double-space detector triggers only within window", () => {
+  let hits = 0;
+  const det = createDoubleSpaceDetector({ windowMs: 350, onTrigger: () => hits++ });
+  assert.equal(det.tap(1000), false);
+  assert.equal(det.tap(1200), true);
+  assert.equal(hits, 1);
+  assert.equal(det.tap(2000), false);
+  assert.equal(det.tap(2500), false);
+  assert.equal(hits, 1);
+});
+
+test("realtime helper builds Gemini Live URL and payload", () => {
+  const url = buildGeminiLiveUrl("test-key");
+  assert.match(url, /wss:\/\/generativelanguage\.googleapis\.com/);
+  assert.match(url, /key=test-key/);
+  const payload = buildSetupPayload({ language: "roman_urdu" });
+  assert.match(payload.setup.model, /^models\//);
+  assert.match(payload.setup.systemInstruction.parts[0].text, /Roman Urdu/);
 });

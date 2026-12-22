@@ -72,6 +72,11 @@ const exactActions = {
   "paste karo": { type: "hotkey", keys: "^v", label: "Paste ho gaya" },
   "undo karo": { type: "hotkey", keys: "^z", label: "Undo ho gaya" },
   "save karo": { type: "hotkey", keys: "^s", label: "Save ho gaya" },
+
+  "numbers dikhao": { type: "show_numbers", label: "Numbers dikha diye (1-16)" },
+  "show numbers": { type: "show_numbers", label: "Showing numbered badges (1-16)" },
+  "numbers band karo": { type: "hide_numbers", label: "Numbers chhupa diye" },
+  "hide numbers": { type: "hide_numbers", label: "Hidden numbered badges" },
 };
 
 const appMap = {
@@ -227,6 +232,15 @@ function parseSingle(raw) {
       target,
       label: `${target} ${op === "close" ? "band kar diya" : op + " kar diya"}`,
     };
+  }
+
+  // Click numbered badge: "5 pe click karo" / "click 5"
+  const numClick = /^(?:click\s+(\d{1,2})|(\d{1,2})\s+(?:pe|par)\s+click(?:\s+karo|\s+kar\s+dein)?)$/i.exec(clean);
+  if (numClick) {
+    const n = Number(numClick[1] || numClick[2]);
+    if (n >= 1 && n <= 16) {
+      return { type: "click_number", number: n, label: `Number ${n} pe click kar raha hoon` };
+    }
   }
 
   // Open local Windows apps: "notepad kholo", "open chrome", "calculator khol do", "chrome khol dein"

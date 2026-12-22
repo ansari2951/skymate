@@ -10,6 +10,7 @@ const {
   Menu,
   safeStorage,
   nativeImage,
+  shell,
 } = require("electron");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
@@ -18,17 +19,24 @@ const { parseCommand } = require("./commands");
 const { needsApproval, validateAiAction } = require("./guard");
 const { createConfigStore } = require("./config");
 const { planNextAction, testConnection } = require("./ai");
+const { createContextMemory } = require("./context-memory");
+const { checkForUpdates } = require("./updates");
+const { createRealtimeSession } = require("./realtime");
 const win = require("./windows-control");
+const pkg = require("../package.json");
 
 let dashboardWin = null;
 let barWin = null;
+let overlayWin = null;
 let tray = null;
 let configStore = null;
 let wakeProc = null;
 let dictateProc = null;
 let speakProc = null;
+let liveSession = null;
 let currentTaskAbort = null;
 let isRunning = false;
+const memory = createContextMemory();
 const activityLog = [];
 
 function emit(channel, payload) {
@@ -130,6 +138,51 @@ function createDashboard() {
       dashboardWin.hide();
     }
   });
+}
+
+function createOverlayWindow() {
+  if (overlayWin && !overlayWin.isDestroyed()) return overlayWin;
+  const { x, y, width, height } = screen.getPrimaryDisplay().bounds;
+  overlayWin = new BrowserWindow({
+    x,
+    y,
+    width,
+    height,
+    frame: false,
+    transparent: true,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    focusable: false,
+    resizable: false,
+    show: false,
+    webPreferences: {
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  overlayWin.setIgnoreMouseEvents(true);
+  overlayWin.loadFile(path.join(__dirname, "ui", "overlay.html"));
+  return overlayWin;
+}
+
+function showNumberOverlay() {
+  const ov = createOverlayWindow();
+  ov.showInactive();
+}
+
+function hideNumberOverlay() {
+  if (overlayWin && !overlayWin.isDestroyed()) overlayWin.hide();
+}
+
+function numberToPoint(n) {
+  const { x, y, width, height } = screen.getPrimaryDisplay().bounds;
+  const idx = Math.max(0, Math.min(15, Number(n) - 1));
+  const row = Math.floor(idx / 4);
+  const col = idx % 4;
+  return {
+    x: Math.round(x + ((col + 0.5) * width) / 4),
+    y: Math.round(y + ((row + 0.5) * height) / 4),
+  };
 }
 
 function createFloatingBar() {
@@ -266,6 +319,19 @@ async function executeAction(action) {
     case "arrange_window":
       await win.arrangeWindow(action);
       return action.label || "Window arranged";
+    case "show_numbers":
+      showNumberOverlay();
+      return "Numbered badges shown (1-16)";
+    case "hide_numbers":
+      hideNumberOverlay();
+      return "Numbered badges hidden";
+    case "click_number": {
+      hideNumberOverlay();
+      await new Promise((r) => setTimeout(r, 120));
+      const pt = numberToPoint(action.number);
+      await win.mouseAction({ type: "click", x: pt.x, y: pt.y });
+      return `Clicked badge ${action.number} (${pt.x}, ${pt.y})`;
+    }
     case "screenshot": {
       const wasBarVisible = barWin && !barWin.isDestroyed() && barWin.isVisible();
       if (wasBarVisible) barWin.hide();
@@ -340,11 +406,19 @@ async function runCommand(rawInput) {
   setStatus("working", `Soch raha hoon: "${input}"`);
 
   try {
-    // 1. Try fast offline local Hinglish commands first
-    const localActions = parseCommand(input);
+    // 0. Resolve natural follow-ups from conversation memory ("usme lofi search karo", "isko left side laga do")
+    const resolvedInput = memory.resolveFollowUp(input);
+    if (resolvedInput !== input) {
+      addLog("system", `Context: "${resolvedInput}"`);
+    }
+
+    // 1. Try fast offline local Hinglish/Roman Urdu commands first
+    const localActions = parseCommand(resolvedInput);
     if (localActions && localActions.length > 0) {
       let prevType = null;
       const total = localActions.length;
+      let lastApp = null;
+      let lastSite = null;
       for (let i = 0; i < total; i++) {
         const action = localActions[i];
         if (signal.aborted) break;
@@ -353,6 +427,10 @@ async function runCommand(rawInput) {
           await yieldFocusToActiveApp(action.type);
         }
         const result = await executeAction(action);
+        if (action.type === "open_app") lastApp = action.name || action.app;
+        if (action.type === "open_url" && /youtube\.com/i.test(action.url)) lastSite = "youtube";
+        if (action.type === "open_url" && /google\.com/i.test(action.url)) lastSite = "google";
+        if (action.type === "arrange_window" && action.target) lastApp = action.target;
         addLog("action", action.label || result);
         setStatus("done", action.label || result, { step: i + 1, totalSteps: total });
         if (i === total - 1 && action.label) speakReply(action.label);
@@ -362,6 +440,12 @@ async function runCommand(rawInput) {
           await new Promise((r) => setTimeout(r, delayMs));
         }
       }
+      memory.record({
+        command: input,
+        reply: localActions[localActions.length - 1]?.label || "Done",
+        app: lastApp,
+        site: lastSite,
+      });
       isRunning = false;
       currentTaskAbort = null;
       unregisterStopKey();
@@ -381,7 +465,7 @@ async function runCommand(rawInput) {
       return { ok: false, message: msg };
     }
 
-    const history = [];
+    const history = memory.summaryForAi(4);
     const maxSteps = 10;
     let lastCursor = null;
 
@@ -428,6 +512,7 @@ async function runCommand(rawInput) {
 
       if (action.type === "done") {
         const reply = action.reply || "Kaam ho gaya!";
+        memory.record({ command: input, reply });
         addLog("assistant", reply);
         setStatus("done", reply);
         speakReply(reply);
@@ -606,6 +691,59 @@ app.whenReady().then(() => {
     emit("logs-cleared", {});
     return { ok: true };
   });
+  ipcMain.handle("clear-memory", () => {
+    memory.clear();
+    addLog("system", "Conversation memory clear kar di gayi.");
+    return { ok: true };
+  });
+  ipcMain.handle("check-updates", async () => {
+    return await checkForUpdates({ currentVersion: pkg.version });
+  });
+  ipcMain.handle("open-external", async (_e, url) => {
+    if (typeof url === "string" && /^https:\/\//i.test(url)) {
+      await shell.openExternal(url);
+      return { ok: true };
+    }
+    return { ok: false };
+  });
+  ipcMain.handle("start-live", () => {
+    const cfg = configStore.getPublic();
+    const apiKey = configStore.getApiKey("gemini");
+    if (!apiKey) return { ok: false, error: "Gemini API key missing hai." };
+    try {
+      if (liveSession) liveSession.stop();
+      liveSession = createRealtimeSession({
+        apiKey,
+        language: cfg.language,
+        onStatus: (s) => emit("live-status", { status: s }),
+        onMessage: (text) => {
+          addLog("assistant", text);
+          setStatus("done", text);
+          speakReply(text);
+        },
+        onError: (msg) => {
+          addLog("error", `Gemini Live: ${msg}`);
+          emit("live-status", { status: "error", error: msg });
+        },
+      });
+      liveSession.start();
+      return { ok: true };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    }
+  });
+  ipcMain.handle("stop-live", () => {
+    if (liveSession) {
+      liveSession.stop();
+      liveSession = null;
+    }
+    emit("live-status", { status: "closed" });
+    return { ok: true };
+  });
+  ipcMain.handle("send-live", (_e, text) => {
+    if (!liveSession?.active) return { ok: false };
+    return { ok: liveSession.sendText(text) };
+  });
   ipcMain.handle("save-config", (_e, input) => {
     const updated = configStore.saveSettings(input);
     if (typeof input.wakeWordEnabled === "boolean") {
@@ -652,6 +790,8 @@ app.on("will-quit", () => {
   stopWakeWord();
   stopDictation();
   stopSpeaking();
+  if (liveSession) liveSession.stop();
+  hideNumberOverlay();
 });
 
 app.on("window-all-closed", (e) => {
