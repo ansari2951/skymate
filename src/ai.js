@@ -195,4 +195,60 @@ async function testConnection({ provider, apiKey, model, customBaseUrl }) {
   return { ok: true, message: parsed.reply || `${info.name} (${model || info.defaultModel}) connected!` };
 }
 
-module.exports = { planNextAction, testConnection, extractJson, buildSystemPrompt };
+async function askChat({
+  provider,
+  apiKey,
+  model,
+  customBaseUrl,
+  prompt,
+  language = "roman_urdu",
+  signal,
+}) {
+  const info = getProvider(provider);
+  if (info.requiresKey && !apiKey) {
+    throw new Error(`${info.name} API key missing hai. Connections mein jaakar key add karo.`);
+  }
+  const langRule =
+    language === "roman_urdu"
+      ? "Reply clearly and concisely in natural Roman Urdu (Latin letters)."
+      : language === "hindi"
+      ? "Reply clearly and concisely in natural Hindi."
+      : language === "english"
+      ? "Reply clearly and concisely in English."
+      : "Reply clearly and concisely in natural Hinglish (Latin letters).";
+  const systemPrompt = `You are SkyMate, a helpful AI assistant. ${langRule} Answer directly without JSON wrappers.`;
+
+  let rawText;
+  if (info.kind === "gemini") {
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model || info.defaultModel)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetch(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: systemPrompt }] },
+        contents: [{ role: "user", parts: [{ text: String(prompt || "") }] }],
+        generationConfig: { temperature: 0.4 },
+      }),
+      signal,
+    });
+    if (!res.ok) throw new Error(`Gemini error (${res.status}): ${(await res.text()).slice(0, 200)}`);
+    const data = await res.json();
+    rawText = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  } else {
+    const baseUrl = info.id === "custom" ? String(customBaseUrl || "").replace(/\/+$/, "") : info.baseUrl;
+    if (!baseUrl) throw new Error("Custom API Base URL set nahi hai.");
+    rawText = await callOpenAiCompatible({
+      baseUrl,
+      apiKey: apiKey || "local",
+      model: model || info.defaultModel,
+      systemPrompt,
+      userText: String(prompt || ""),
+      extraHeaders: info.headers,
+      signal,
+    });
+  }
+  const out = String(rawText || "").trim();
+  return language === "hinglish" || language === "roman_urdu" ? romanize(out) : out;
+}
+
+module.exports = { planNextAction, testConnection, askChat, extractJson, buildSystemPrompt };

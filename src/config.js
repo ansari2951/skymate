@@ -21,7 +21,9 @@ const defaults = {
   theme: "dark",
   floatingBarEnabled: true,
   wakeWordEnabled: false,
+  customWakePhrase: "Hey SkyMate",
   voiceRepliesEnabled: true,
+  ttsRate: 1,
   doubleSpaceEnabled: false,
   onboarded: false,
   tasks: defaultTasks,
@@ -76,7 +78,9 @@ function createConfigStore(userDataDir, safeStorage) {
       theme: cfg.theme || "dark",
       floatingBarEnabled: cfg.floatingBarEnabled !== false,
       wakeWordEnabled: Boolean(cfg.wakeWordEnabled),
+      customWakePhrase: String(cfg.customWakePhrase || "Hey SkyMate"),
       voiceRepliesEnabled: cfg.voiceRepliesEnabled !== false,
+      ttsRate: Number.isFinite(Number(cfg.ttsRate)) ? Number(cfg.ttsRate) : 1,
       doubleSpaceEnabled: Boolean(cfg.doubleSpaceEnabled),
       onboarded: Boolean(cfg.onboarded),
       tasks: cfg.tasks || defaultTasks,
@@ -126,6 +130,12 @@ function createConfigStore(userDataDir, safeStorage) {
     if (typeof input.floatingBarEnabled === "boolean") cfg.floatingBarEnabled = input.floatingBarEnabled;
     if (typeof input.wakeWordEnabled === "boolean") cfg.wakeWordEnabled = input.wakeWordEnabled;
     if (typeof input.voiceRepliesEnabled === "boolean") cfg.voiceRepliesEnabled = input.voiceRepliesEnabled;
+    if (typeof input.customWakePhrase === "string" && input.customWakePhrase.trim()) {
+      cfg.customWakePhrase = input.customWakePhrase.trim().slice(0, 40);
+    }
+    if (input.ttsRate !== undefined && Number.isFinite(Number(input.ttsRate))) {
+      cfg.ttsRate = Math.max(-5, Math.min(5, Math.round(Number(input.ttsRate))));
+    }
     if (typeof input.doubleSpaceEnabled === "boolean") cfg.doubleSpaceEnabled = input.doubleSpaceEnabled;
     if (typeof input.onboarded === "boolean") cfg.onboarded = input.onboarded;
 

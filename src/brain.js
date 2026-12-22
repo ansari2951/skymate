@@ -3,6 +3,7 @@
 // and short commands WITHOUT needing an API key or brittle exact phrases.
 
 const { parseCommand } = require("./commands");
+const { parseReminder } = require("./reminders");
 
 function levenshtein(a, b) {
   const s = String(a || "");
@@ -78,6 +79,52 @@ function understandIntent(rawInput) {
   const lower = raw.toLowerCase().replace(/[.!?।,]+/gu, " ").trim();
   const tokens = lower.split(/\s+/).filter(Boolean);
   const meaningful = tokens.filter((t) => !stopWords.has(t));
+
+  // 1b. Timers & Reminders ("10 minute baad chai ka yaad dila dena")
+  if (/\b(timer|reminder|remind|yaad|baad)\b/i.test(lower) && /\d+\s*(sec|second|min|minute|hour|hr|ghant|s|m|h)\b/i.test(lower)) {
+    const rem = parseReminder(raw);
+    if (rem) return [{ type: "set_reminder", ...rem }];
+  }
+
+  // 1c. System Info & Lock ("battery kitni hai", "wifi status", "screen lock karo")
+  if (/\b(battery|charge|charging)\b/i.test(lower)) {
+    return [{ type: "battery_status", label: "Battery check kar raha hoon" }];
+  }
+  if (/\b(wifi|wi-fi|internet status|network status)\b/i.test(lower)) {
+    return [{ type: "wifi_status", label: "Wi-Fi status check kar raha hoon" }];
+  }
+  if (/\b(lock screen|screen lock|pc lock|lock pc|laptop lock|lock karo)\b/i.test(lower)) {
+    return [{ type: "lock_screen", label: "Screen lock kar raha hoon" }];
+  }
+
+  // 1d. Quick Folders & Latest Screenshot
+  if (/\b(latest screenshot|last screenshot|aakhri screenshot|pichla screenshot)\b/i.test(lower)) {
+    return [{ type: "latest_screenshot", label: "Latest screenshot khol raha hoon" }];
+  }
+  const folderMap = {
+    downloads: "downloads",
+    download: "downloads",
+    documents: "documents",
+    document: "documents",
+    pictures: "pictures",
+    photos: "pictures",
+    music: "music",
+    videos: "videos",
+    "desktop folder": "desktop",
+  };
+  for (const [k, v] of Object.entries(folderMap)) {
+    if (lower.includes(k) && /\b(khol|kholo|open|dikhao|show|folder)\b/i.test(lower)) {
+      return [{ type: "open_folder", folder: v, label: `${v} folder khol diya` }];
+    }
+  }
+
+  // 1e. Clipboard Assistant ("jo copy kiya hai summarize karo", "clipboard translate karo", "clipboard padh ke sunao")
+  if (/\b(clipboard|copy kiya|copied text|jo copy)\b/i.test(lower)) {
+    if (/\b(padh|read|sunao|speak)\b/i.test(lower)) {
+      return [{ type: "clipboard_read", label: "Clipboard padh raha hoon" }];
+    }
+    return [{ type: "clipboard_ai", prompt: raw, label: "Clipboard analyze kar raha hoon" }];
+  }
 
   // 2. Greetings / Help / Identity
   if (/\b(salam|salaam|slm|assalam|aoa|hi|hello|hey|haal|kaise|who are you|tum kaun|apna naam)\b/i.test(lower)) {
@@ -175,6 +222,14 @@ function understandIntent(rawInput) {
         return [{ type: "open_app", app: entry.app, name: entry.name, label: `${entry.name} khol diya` }];
       }
     }
+  }
+
+  // 10. Smart Chat / Q&A Mode (after offline commands so "date batao" / "time" stay instant & offline!)
+  if (
+    /\b(email|draft|essay|story|poem|translate|summarize|summary|explain|samjhao|batao|kya hota|matlab|meaning|grammar|fix|rewrite|code likh|python|javascript)\b/i.test(lower) &&
+    !/\b(click|scroll|notepad|chrome|youtube|screenshot|window|side by side|minimize|maximize|band)\b/i.test(lower)
+  ) {
+    return [{ type: "ai_chat", prompt: raw, label: "Jawab taiyar kar raha hoon..." }];
   }
 
   // Unknown / complex visual task -> hand over to AI Vision Brain

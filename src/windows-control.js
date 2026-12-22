@@ -205,6 +205,28 @@ switch ($op) {
   await runPowerShell(script);
 }
 
+async function getBatteryStatus() {
+  const out = await runPowerShell(`
+$b = Get-CimInstance -ClassName Win32_Battery -ErrorAction SilentlyContinue | Select-Object -First 1
+if (-not $b) { Write-Output 'Desktop PC (no battery detected)'; exit 0 }
+$status = if ($b.BatteryStatus -eq 2) { 'charging' } else { 'on battery' }
+Write-Output "Battery: $($b.EstimatedChargeRemaining)% ($status)"
+`);
+  return out || "Battery status unavailable.";
+}
+
+async function getWifiStatus() {
+  const out = await runPowerShell(`
+$w = netsh wlan show interfaces | Select-String -Pattern 'State|SSID|Signal' | Select-Object -First 3
+if ($w) { ($w | ForEach-Object { $_.Line.Trim() }) -join ' · ' } else { Write-Output 'Wi-Fi info unavailable (Ethernet or disconnected).' }
+`);
+  return out || "Wi-Fi status unavailable.";
+}
+
+async function lockScreen() {
+  await runPowerShell(`rundll32.exe user32.dll,LockWorkStation`);
+}
+
 module.exports = {
   openApp,
   openUrl,
@@ -217,4 +239,7 @@ module.exports = {
   getCursorPos,
   escapeSendKeys,
   arrangeWindow,
+  getBatteryStatus,
+  getWifiStatus,
+  lockScreen,
 };

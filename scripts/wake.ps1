@@ -1,6 +1,10 @@
 # Local Windows Speech Recognition wake word listener for SkyMate.
 # No audio leaves this computer. Prints JSON lines to stdout when a phrase is recognized.
 
+param(
+    [string]$CustomPhrase = ""
+)
+
 $ErrorActionPreference = "Stop"
 
 try {
@@ -21,6 +25,9 @@ try {
         "hey skymate show desktop", "hey skymate desktop dikhao",
         "hey skymate stop", "skymate ruko"
     )
+    if ($CustomPhrase -and $CustomPhrase.Trim().Length -gt 2) {
+        $phrases += $CustomPhrase.Trim().ToLower()
+    }
     $choices.Add($phrases)
 
     $builder = New-Object System.Speech.Recognition.GrammarBuilder

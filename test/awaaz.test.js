@@ -16,6 +16,7 @@ const { extractTextFromImage } = require("../src/ocr");
 const { createTaskPlan } = require("../src/task-plan");
 const { createLoopGuard, redactSensitive } = require("../src/evidence");
 const { understandIntent } = require("../src/brain");
+const { parseReminder, createReminderManager } = require("../src/reminders");
 
 test("local Hinglish commands parse correctly", () => {
   assert.deepEqual(parseCommand("Notepad kholo")[0].type, "open_app");
@@ -250,4 +251,28 @@ test("brain understands typos, slang, and messy Roman Urdu", () => {
   assert.equal(understandIntent("date batao")[0].type, "done");
   assert.equal(understandIntent("aoa")[0].type, "done");
   assert.equal(understandIntent("Click the blue Submit button on the webpage"), null);
+});
+
+test("reminders, folders, clipboard, system info, and chat intents parse cleanly", () => {
+  const rem = parseReminder("10 minute baad chai ka yaad dila dena");
+  assert.equal(rem.amount, 10);
+  assert.equal(rem.unitLabel, "minute");
+  assert.equal(rem.ms, 600000);
+  assert.match(rem.message, /chai/i);
+
+  const mgr = createReminderManager();
+  mgr.schedule({ ms: 60000, message: "test" });
+  assert.equal(mgr.count, 1);
+  mgr.clearAll();
+  assert.equal(mgr.count, 0);
+
+  assert.equal(understandIntent("15 minute baad meeting yaad dila dena")[0].type, "set_reminder");
+  assert.equal(understandIntent("battery kitni hai?")[0].type, "battery_status");
+  assert.equal(understandIntent("wifi status batao")[0].type, "wifi_status");
+  assert.equal(understandIntent("screen lock karo")[0].type, "lock_screen");
+  assert.equal(understandIntent("Downloads kholo")[0].type, "open_folder");
+  assert.equal(understandIntent("latest screenshot dikhao")[0].type, "latest_screenshot");
+  assert.equal(understandIntent("clipboard padh ke sunao")[0].type, "clipboard_read");
+  assert.equal(understandIntent("jo copy kiya hai summarize karo")[0].type, "clipboard_ai");
+  assert.equal(understandIntent("email draft likh do")[0].type, "ai_chat");
 });

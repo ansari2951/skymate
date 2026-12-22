@@ -55,6 +55,9 @@ function updateHeaderAndHero() {
   $("wake-toggle").checked = Boolean(currentConfig.wakeWordEnabled);
   $("tts-toggle").checked = currentConfig.voiceRepliesEnabled !== false;
   $("double-space-toggle").checked = Boolean(currentConfig.doubleSpaceEnabled);
+  $("wake-phrase-input").value = currentConfig.customWakePhrase || "Hey SkyMate";
+  $("tts-rate-slider").value = currentConfig.ttsRate ?? 1;
+  $("tts-rate-val").textContent = String(currentConfig.ttsRate ?? 1);
   $("lang-select").value = currentConfig.language || "hinglish";
   $("wake-quick-btn").textContent = currentConfig.wakeWordEnabled
     ? '“Hey SkyMate” active'
@@ -350,11 +353,17 @@ $("clear-key-btn").addEventListener("click", async () => {
   $("conn-msg").textContent = `${provider} key hata di gayi.`;
 });
 
+$("tts-rate-slider").addEventListener("input", (e) => {
+  $("tts-rate-val").textContent = e.target.value;
+});
+
 $("save-voice-btn").addEventListener("click", async () => {
   currentConfig = await window.awaaz.saveConfig({
     wakeWordEnabled: $("wake-toggle").checked,
     voiceRepliesEnabled: $("tts-toggle").checked,
     doubleSpaceEnabled: $("double-space-toggle").checked,
+    customWakePhrase: $("wake-phrase-input").value.trim() || "Hey SkyMate",
+    ttsRate: Number($("tts-rate-slider").value),
     language: $("lang-select").value,
   });
   updateHeaderAndHero();

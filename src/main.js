@@ -11,15 +11,20 @@ const {
   safeStorage,
   nativeImage,
   shell,
+  clipboard,
+  Notification,
 } = require("electron");
+const fs = require("node:fs");
+const os = require("node:os");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 
 const { understandIntent } = require("./brain");
 const { needsApproval, validateAiAction } = require("./guard");
 const { createConfigStore } = require("./config");
-const { planNextAction, testConnection } = require("./ai");
+const { planNextAction, testConnection, askChat } = require("./ai");
 const { createContextMemory } = require("./context-memory");
+const { createReminderManager } = require("./reminders");
 const { checkForUpdates } = require("./updates");
 const { createRealtimeSession } = require("./realtime");
 const { listPublicProviders, getProvider } = require("./providers");
@@ -46,6 +51,21 @@ let currentTaskAbort = null;
 let isRunning = false;
 const memory = createContextMemory();
 const activityLog = [];
+const reminders = createReminderManager({
+  onFire: ({ message }) => {
+    const text = `Reminder: ${message}`;
+    addLog("assistant", text);
+    setStatus("done", text);
+    speakReply(text);
+    try {
+      if (Notification.isSupported()) {
+        new Notification({ title: "SkyMate Reminder", body: message }).show();
+      }
+    } catch {
+      // Ignore notification errors
+    }
+  },
+});
 
 function emit(channel, payload) {
   for (const w of [dashboardWin, barWin, islandWin, coachWin]) {
@@ -408,6 +428,70 @@ async function executeAction(action) {
     case "hide_numbers":
       hideNumberOverlay();
       return "Numbered badges hidden";
+    case "set_reminder":
+      reminders.schedule({ ms: action.ms, message: action.message });
+      return action.label;
+    case "battery_status":
+      return await win.getBatteryStatus?.() || "Battery status unavailable on this OS.";
+    case "wifi_status":
+      return await win.getWifiStatus?.() || "Wi-Fi status unavailable on this OS.";
+    case "lock_screen":
+      await win.lockScreen?.();
+      return "Screen locked!";
+    case "open_folder": {
+      const folderPath = app.getPath(action.folder);
+      await shell.openPath(folderPath);
+      return `Opened ${folderPath}`;
+    }
+    case "latest_screenshot": {
+      const dir = path.join(os.homedir(), "Pictures", "SkyMate");
+      if (!fs.existsSync(dir)) return "Abhi koi screenshot save nahi hai.";
+      const files = fs
+        .readdirSync(dir)
+        .filter((f) => /\.(png|jpg|jpeg)$/i.test(f))
+        .map((f) => ({ name: f, mtime: fs.statSync(path.join(dir, f)).mtimeMs }))
+        .sort((a, b) => b.mtime - a.mtime);
+      if (!files.length) return "Abhi koi screenshot save nahi hai.";
+      const latest = path.join(dir, files[0].name);
+      await shell.openPath(latest);
+      return `Opened ${files[0].name}`;
+    }
+    case "clipboard_read": {
+      const text = clipboard.readText().trim();
+      if (!text) return "Clipboard khaali hai.";
+      speakReply(text);
+      return `Clipboard: ${text.slice(0, 180)}`;
+    }
+    case "clipboard_ai": {
+      const text = clipboard.readText().trim();
+      if (!text) return "Clipboard khaali hai. Pehle koi text copy karo!";
+      const cfg = configStore.getPublic();
+      const apiKey = configStore.getApiKey(cfg.provider);
+      const ans = await askChat({
+        provider: cfg.provider,
+        apiKey,
+        model: cfg.models[cfg.provider],
+        customBaseUrl: cfg.customBaseUrl,
+        prompt: `${action.prompt}\n\nClipboard text:\n${text.slice(0, 4000)}`,
+        language: cfg.language,
+      });
+      addLog("assistant", ans);
+      return ans;
+    }
+    case "ai_chat": {
+      const cfg = configStore.getPublic();
+      const apiKey = configStore.getApiKey(cfg.provider);
+      const ans = await askChat({
+        provider: cfg.provider,
+        apiKey,
+        model: cfg.models[cfg.provider],
+        customBaseUrl: cfg.customBaseUrl,
+        prompt: action.prompt,
+        language: cfg.language,
+      });
+      addLog("assistant", ans);
+      return ans;
+    }
     case "click_number": {
       hideNumberOverlay();
       await new Promise((r) => setTimeout(r, 120));
@@ -448,9 +532,10 @@ function speakReply(text) {
   if (!clean) return;
   stopSpeaking();
   const scriptPath = path.join(__dirname, "..", "scripts", "speak.ps1");
+  const rate = configStore?.getPublic?.().ttsRate ?? 1;
   speakProc = spawn(
     "powershell.exe",
-    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath, "-Text", clean],
+    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath, "-Text", clean, "-Rate", String(rate)],
     { windowsHide: true }
   );
   speakProc.on("exit", () => { speakProc = null; });
@@ -522,9 +607,13 @@ async function runCommand(rawInput) {
         if (action.type === "open_url" && /youtube\.com/i.test(action.url)) lastSite = "youtube";
         if (action.type === "open_url" && /google\.com/i.test(action.url)) lastSite = "google";
         if (action.type === "arrange_window" && action.target) lastApp = action.target;
-        addLog("action", action.label || result);
-        setStatus("done", action.label || result, { step: i + 1, totalSteps: total });
-        if (i === total - 1 && action.label) speakReply(action.label);
+        const msgText =
+          ["battery_status", "wifi_status", "clipboard_read", "clipboard_ai", "ai_chat", "latest_screenshot"].includes(action.type)
+            ? result
+            : action.label || result;
+        addLog(["clipboard_ai", "ai_chat"].includes(action.type) ? "assistant" : "action", msgText);
+        setStatus("done", msgText, { step: i + 1, totalSteps: total });
+        if (i === total - 1 && msgText && action.type !== "clipboard_read") speakReply(msgText);
         prevType = action.type;
         const delayMs = action.type === "open_app" || action.type === "open_url" ? 1400 : 300;
         if (total > 1) {
@@ -687,11 +776,12 @@ async function runCommand(rawInput) {
 function startWakeWord() {
   if (wakeProc || process.platform !== "win32") return;
   const scriptPath = path.join(__dirname, "..", "scripts", "wake.ps1");
-  wakeProc = spawn(
-    "powershell.exe",
-    ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath],
-    { windowsHide: true }
-  );
+  const customPhrase = configStore?.getPublic?.().customWakePhrase || "";
+  const args = ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath];
+  if (customPhrase && customPhrase.toLowerCase() !== "hey skymate") {
+    args.push("-CustomPhrase", customPhrase);
+  }
+  wakeProc = spawn("powershell.exe", args, { windowsHide: true });
   let buffer = "";
   wakeProc.stdout.on("data", (chunk) => {
     buffer += chunk.toString();
@@ -922,6 +1012,7 @@ app.on("will-quit", () => {
   stopWakeWord();
   stopDictation();
   stopSpeaking();
+  reminders.clearAll();
   if (liveSession) liveSession.stop();
   hideNumberOverlay();
 });
