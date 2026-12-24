@@ -232,6 +232,31 @@
               </select>
             </label>
 
+            <div class="toggle-row">
+              <div>
+                <strong>Guide-Only Mode (No Clicks)</strong>
+                <div class="note">Sirf guide/explain karega — mouse click ya typing block rakhega.</div>
+              </div>
+              <label class="switch">
+                <input id="guide-only-toggle" type="checkbox" />
+                <span class="slider"></span>
+              </label>
+            </div>
+
+            <label class="field">
+              Action Speed Pacing
+              <select id="pacing-select">
+                <option value="fast">Fast (80ms spacing)</option>
+                <option value="balanced">Balanced (280ms · Recommended)</option>
+                <option value="deliberate">Deliberate (900ms · Easy to interrupt)</option>
+              </select>
+            </label>
+
+            <label class="field">
+              Excluded Apps (comma-separated — never capture)
+              <input id="excluded-apps-input" type="text" placeholder="1password, bitwarden, keepass, bank" />
+            </label>
+
             <div class="row">
               <button id="save-conn-btn" class="primary">Save Settings</button>
               <button id="test-conn-btn" class="secondary">Test Connection</button>

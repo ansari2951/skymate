@@ -4,6 +4,7 @@
 const fs = require("node:fs");
 const path = require("node:path");
 const { providerIds, defaultModels, validateApiKeyFormat } = require("./providers");
+const { defaultExcludedApps, normalizeExcludedApps } = require("./session-policy");
 
 const defaultTasks = [
   { id: "study", name: "Study Mode", command: "Notepad kholo aur YouTube pe lofi music search karo" },
@@ -17,6 +18,9 @@ const defaults = {
   models: defaultModels(),
   customBaseUrl: "",
   approvalMode: "matters",
+  guideOnly: false,
+  actionPacing: "balanced",
+  excludedApps: defaultExcludedApps,
   language: "hinglish",
   theme: "dark",
   floatingBarEnabled: true,
@@ -74,6 +78,9 @@ function createConfigStore(userDataDir, safeStorage) {
       models: cfg.models,
       customBaseUrl: cfg.customBaseUrl || "",
       approvalMode: cfg.approvalMode,
+      guideOnly: Boolean(cfg.guideOnly),
+      actionPacing: ["fast", "balanced", "deliberate"].includes(cfg.actionPacing) ? cfg.actionPacing : "balanced",
+      excludedApps: normalizeExcludedApps(cfg.excludedApps ?? defaultExcludedApps),
       language: cfg.language,
       theme: cfg.theme || "dark",
       floatingBarEnabled: cfg.floatingBarEnabled !== false,
@@ -120,6 +127,13 @@ function createConfigStore(userDataDir, safeStorage) {
     }
     if (input.approvalMode && ["all", "matters", "never"].includes(input.approvalMode)) {
       cfg.approvalMode = input.approvalMode;
+    }
+    if (typeof input.guideOnly === "boolean") cfg.guideOnly = input.guideOnly;
+    if (input.actionPacing && ["fast", "balanced", "deliberate"].includes(input.actionPacing)) {
+      cfg.actionPacing = input.actionPacing;
+    }
+    if (input.excludedApps !== undefined) {
+      cfg.excludedApps = normalizeExcludedApps(input.excludedApps);
     }
     if (input.language && ["hinglish", "roman_urdu", "english", "hindi"].includes(input.language)) {
       cfg.language = input.language;

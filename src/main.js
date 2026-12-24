@@ -32,6 +32,12 @@ const { getPlatformController } = require("./platforms");
 const { listControls, findBestControl } = require("./accessibility");
 const { createLoopGuard, redactSensitive } = require("./evidence");
 const { createTaskPlan } = require("./task-plan");
+const {
+  createRevisionGuard,
+  isActionAllowedInGuideMode,
+  isExcludedWindow,
+  pacingDelayMs,
+} = require("./session-policy");
 const win = getPlatformController();
 const pkg = require("../package.json");
 
@@ -50,6 +56,7 @@ let liveSession = null;
 let currentTaskAbort = null;
 let isRunning = false;
 const memory = createContextMemory();
+const revisionGuard = createRevisionGuard();
 const activityLog = [];
 const reminders = createReminderManager({
   onFire: ({ message }) => {
@@ -546,6 +553,7 @@ function speakReply(text) {
 }
 
 function stopTask() {
+  revisionGuard.invalidate();
   unregisterStopKey();
   stopSpeaking();
   if (currentTaskAbort) {
@@ -568,11 +576,17 @@ async function runCommand(rawInput) {
     return { ok: true, message: "Stopped" };
   }
 
-  if (isRunning) stopTask();
+  if (isRunning) {
+    addLog("system", "Mid-task revision: purana pending step cancel, nayi command apply ho rahi hai.");
+    stopTask();
+  }
+  const myRevision = revisionGuard.next();
   isRunning = true;
   registerStopKey();
   currentTaskAbort = new AbortController();
   const { signal } = currentTaskAbort;
+  const sessionCfg = configStore.getPublic();
+  const stepSpacing = pacingDelayMs(sessionCfg.actionPacing);
 
   addLog("user", input);
   setStatus("working", `Soch raha hoon: "${input}"`);
@@ -594,8 +608,16 @@ async function runCommand(rawInput) {
       let lastSite = null;
       for (let i = 0; i < total; i++) {
         const action = localActions[i];
-        if (signal.aborted) {
+        if (signal.aborted || !revisionGuard.isCurrent(myRevision)) {
           plan.mark(i, "skipped");
+          break;
+        }
+        if (sessionCfg.guideOnly && !isActionAllowedInGuideMode(action)) {
+          const blocked = `Guide-only mode: "${action.type}" block kar diya gaya (click/edit off hai).`;
+          plan.mark(i, "skipped");
+          addLog("system", blocked);
+          setStatus("done", blocked);
+          speakReply(blocked);
           break;
         }
         plan.mark(i, "running");
@@ -619,7 +641,7 @@ async function runCommand(rawInput) {
         setStatus("done", msgText, { step: i + 1, totalSteps: total });
         if (i === total - 1 && msgText && action.type !== "clipboard_read") speakReply(msgText);
         prevType = action.type;
-        const delayMs = action.type === "open_app" || action.type === "open_url" ? 1400 : 300;
+        const delayMs = action.type === "open_app" || action.type === "open_url" ? 1400 : stepSpacing;
         if (total > 1) {
           await new Promise((r) => setTimeout(r, delayMs));
         }
@@ -656,7 +678,20 @@ async function runCommand(rawInput) {
     let lastCursor = null;
 
     for (let step = 1; step <= maxSteps; step++) {
-      if (signal.aborted) break;
+      if (signal.aborted || !revisionGuard.isCurrent(myRevision)) break;
+
+      // App Exclusions: never capture or send screenshots of sensitive apps
+      if (process.platform === "win32" && typeof win.getActiveWindowTitle === "function") {
+        const fgTitle = await win.getActiveWindowTitle();
+        const blockedApp = isExcludedWindow(fgTitle, cfg.excludedApps);
+        if (blockedApp) {
+          const msg = `Blocked · Sensitive app excluded: "${blockedApp}" (screenshot upload rok diya).`;
+          addLog("system", msg);
+          setStatus("error", msg);
+          speakReply(msg);
+          break;
+        }
+      }
 
       // Takeover protection: if user moved the mouse significantly after SkyMate acted, pause safely.
       if (lastCursor && process.platform === "win32") {
@@ -678,7 +713,7 @@ async function runCommand(rawInput) {
       setStatus("working", `Screen dekh raha hoon (step ${step}/${maxSteps})...`, { step, totalSteps: maxSteps });
 
       const shot = await captureScreen();
-      if (signal.aborted) break;
+      if (signal.aborted || !revisionGuard.isCurrent(myRevision)) break;
 
       const action = await planNextAction({
         provider: cfg.provider,
@@ -694,6 +729,8 @@ async function runCommand(rawInput) {
         signal,
       });
 
+      if (signal.aborted || !revisionGuard.isCurrent(myRevision)) break;
+
       const check = validateAiAction(action);
       if (!check.valid) throw new Error(check.error);
 
@@ -703,6 +740,14 @@ async function runCommand(rawInput) {
         addLog("assistant", reply);
         setStatus("done", reply);
         speakReply(reply);
+        break;
+      }
+
+      if (cfg.guideOnly && !isActionAllowedInGuideMode(action)) {
+        const guideMsg = action.reply || `Guide: "${action.target || action.type}" (${action.reason || "click blocked in Guide-only mode"})`;
+        addLog("assistant", guideMsg);
+        setStatus("done", guideMsg);
+        speakReply(guideMsg);
         break;
       }
 
@@ -760,7 +805,7 @@ async function runCommand(rawInput) {
       history.push(`${action.type} -> ${summary}`);
       addLog("action", summary);
       setStatus("working", summary);
-      await new Promise((r) => setTimeout(r, 280));
+      await new Promise((r) => setTimeout(r, stepSpacing));
     }
 
     isRunning = false;

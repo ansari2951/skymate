@@ -50,7 +50,9 @@ function updateHeaderAndHero() {
   if (!currentConfig) return;
   $("header-provider").value = currentConfig.provider;
   const modeMap = { matters: "Safe mode", all: "Ask all", never: "Hands-free" };
-  $("mode-badge").textContent = modeMap[currentConfig.approvalMode] || "Safe mode";
+  $("mode-badge").textContent = currentConfig.guideOnly
+    ? "Guide only"
+    : modeMap[currentConfig.approvalMode] || "Safe mode";
   $("floating-bar-toggle").checked = currentConfig.floatingBarEnabled !== false;
   $("wake-toggle").checked = Boolean(currentConfig.wakeWordEnabled);
   $("tts-toggle").checked = currentConfig.voiceRepliesEnabled !== false;
@@ -100,6 +102,9 @@ function syncConnectionForm() {
     ? "(No key required)"
     : "(Not set)";
   $("approval-select").value = currentConfig.approvalMode;
+  $("guide-only-toggle").checked = Boolean(currentConfig.guideOnly);
+  $("pacing-select").value = currentConfig.actionPacing || "balanced";
+  $("excluded-apps-input").value = (currentConfig.excludedApps || []).join(", ");
 }
 
 function renderTasks() {
@@ -322,6 +327,9 @@ $("save-conn-btn").addEventListener("click", async () => {
       customBaseUrl: $("custom-url-input").value.trim(),
       apiKey: apiKey || undefined,
       approvalMode,
+      guideOnly: $("guide-only-toggle").checked,
+      actionPacing: $("pacing-select").value,
+      excludedApps: $("excluded-apps-input").value,
     });
     $("key-input").value = "";
     updateHeaderAndHero();

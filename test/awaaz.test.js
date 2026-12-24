@@ -17,6 +17,13 @@ const { createTaskPlan } = require("../src/task-plan");
 const { createLoopGuard, redactSensitive } = require("../src/evidence");
 const { understandIntent } = require("../src/brain");
 const { parseReminder, createReminderManager } = require("../src/reminders");
+const {
+  createRevisionGuard,
+  isActionAllowedInGuideMode,
+  normalizeExcludedApps,
+  isExcludedWindow,
+  pacingDelayMs,
+} = require("../src/session-policy");
 
 test("local Hinglish commands parse correctly", () => {
   assert.deepEqual(parseCommand("Notepad kholo")[0].type, "open_app");
@@ -275,4 +282,27 @@ test("reminders, folders, clipboard, system info, and chat intents parse cleanly
   assert.equal(understandIntent("clipboard padh ke sunao")[0].type, "clipboard_read");
   assert.equal(understandIntent("jo copy kiya hai summarize karo")[0].type, "clipboard_ai");
   assert.equal(understandIntent("email draft likh do")[0].type, "ai_chat");
+});
+
+test("session policy enforces revisions, guide-only, exclusions, and pacing", () => {
+  const guard = createRevisionGuard();
+  const r1 = guard.next();
+  assert.equal(guard.isCurrent(r1), true);
+  const r2 = guard.next();
+  assert.equal(guard.isCurrent(r1), false);
+  assert.equal(guard.isCurrent(r2), true);
+
+  assert.equal(isActionAllowedInGuideMode({ type: "click" }), false);
+  assert.equal(isActionAllowedInGuideMode({ type: "type_text" }), false);
+  assert.equal(isActionAllowedInGuideMode({ type: "done" }), true);
+  assert.equal(isActionAllowedInGuideMode({ type: "show_numbers" }), true);
+
+  const list = normalizeExcludedApps("1Password, Bank,  keepass ");
+  assert.deepEqual(list, ["1password", "bank", "keepass"]);
+  assert.equal(isExcludedWindow("My Bank Login - Chrome", list), "bank");
+  assert.equal(isExcludedWindow("YouTube - Chrome", list), null);
+
+  assert.equal(pacingDelayMs("fast"), 80);
+  assert.equal(pacingDelayMs("balanced"), 280);
+  assert.equal(pacingDelayMs("deliberate"), 900);
 });

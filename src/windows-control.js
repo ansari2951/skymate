@@ -288,6 +288,29 @@ async function lockScreen() {
   await runPowerShell(`rundll32.exe user32.dll,LockWorkStation`);
 }
 
+async function getActiveWindowTitle() {
+  if (process.platform !== "win32") return "";
+  try {
+    return await runPowerShell(`
+Add-Type -TypeDefinition @"
+using System;
+using System.Text;
+using System.Runtime.InteropServices;
+public static class SkyFGTitle {
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, StringBuilder text, int count);
+}
+"@
+$h = [SkyFGTitle]::GetForegroundWindow()
+$sb = New-Object System.Text.StringBuilder 256
+[void][SkyFGTitle]::GetWindowText($h, $sb, 256)
+$sb.ToString()
+`, 4000);
+  } catch {
+    return "";
+  }
+}
+
 module.exports = {
   openApp,
   openUrl,
@@ -303,6 +326,7 @@ module.exports = {
   getBatteryStatus,
   getWifiStatus,
   lockScreen,
+  getActiveWindowTitle,
   warmup,
   shutdown,
 };
