@@ -486,7 +486,6 @@ async function executeAction(action) {
         prompt: `${action.prompt}\n\nClipboard text:\n${text.slice(0, 4000)}`,
         language: cfg.language,
       });
-      addLog("assistant", ans);
       return ans;
     }
     case "ai_chat": {
@@ -500,7 +499,6 @@ async function executeAction(action) {
         prompt: action.prompt,
         language: cfg.language,
       });
-      addLog("assistant", ans);
       return ans;
     }
     case "click_number": {
@@ -552,7 +550,7 @@ function speakReply(text) {
   speakProc.on("exit", () => { speakProc = null; });
 }
 
-function stopTask() {
+function stopTask(silent = false) {
   revisionGuard.invalidate();
   unregisterStopKey();
   stopSpeaking();
@@ -562,8 +560,10 @@ function stopTask() {
   }
   if (isRunning) {
     isRunning = false;
-    addLog("system", "Task ruk gaya (Stopped).");
-    setStatus("idle", "Stopped");
+    if (!silent) {
+      addLog("system", "Task ruk gaya (Stopped).");
+      setStatus("idle", "Stopped");
+    }
   }
 }
 
@@ -578,7 +578,7 @@ async function runCommand(rawInput) {
 
   if (isRunning) {
     addLog("system", "Mid-task revision: purana pending step cancel, nayi command apply ho rahi hai.");
-    stopTask();
+    stopTask(true);
   }
   const myRevision = revisionGuard.next();
   isRunning = true;
@@ -646,15 +646,17 @@ async function runCommand(rawInput) {
           await new Promise((r) => setTimeout(r, delayMs));
         }
       }
-      memory.record({
-        command: redactSensitive(input),
-        reply: redactSensitive(localActions[localActions.length - 1]?.label || "Done"),
-        app: lastApp,
-        site: lastSite,
-      });
-      isRunning = false;
-      currentTaskAbort = null;
-      unregisterStopKey();
+      if (revisionGuard.isCurrent(myRevision)) {
+        memory.record({
+          command: redactSensitive(input),
+          reply: redactSensitive(localActions[localActions.length - 1]?.label || "Done"),
+          app: lastApp,
+          site: lastSite,
+        });
+        isRunning = false;
+        currentTaskAbort = null;
+        unregisterStopKey();
+      }
       return { ok: true, mode: "local" };
     }
 
@@ -789,14 +791,18 @@ async function runCommand(rawInput) {
       if (approval.ask) {
         setStatus("waiting", `Approval chahiye: ${approval.risk}`);
         const allowed = await askUserApproval(action, approval.risk);
-        if (!allowed) {
-          addLog("system", "Action cancel kar diya gaya.");
-          setStatus("idle", "Cancelled");
+        if (!allowed || signal.aborted || !revisionGuard.isCurrent(myRevision)) {
+          if (revisionGuard.isCurrent(myRevision)) {
+            addLog("system", "Action cancel kar diya gaya.");
+            setStatus("idle", "Cancelled");
+          }
           break;
         }
       }
 
+      if (signal.aborted || !revisionGuard.isCurrent(myRevision)) break;
       await yieldFocusToActiveApp(action.type);
+      if (signal.aborted || !revisionGuard.isCurrent(myRevision)) break;
       const resText = await executeAction(action);
       if (process.platform === "win32") {
         try { lastCursor = await win.getCursorPos(); } catch {}
@@ -808,15 +814,19 @@ async function runCommand(rawInput) {
       await new Promise((r) => setTimeout(r, stepSpacing));
     }
 
-    isRunning = false;
-    currentTaskAbort = null;
-    unregisterStopKey();
+    if (revisionGuard.isCurrent(myRevision)) {
+      isRunning = false;
+      currentTaskAbort = null;
+      unregisterStopKey();
+    }
     return { ok: true, mode: "ai" };
   } catch (err) {
-    isRunning = false;
-    currentTaskAbort = null;
-    unregisterStopKey();
-    if (err.name === "AbortError") {
+    if (revisionGuard.isCurrent(myRevision)) {
+      isRunning = false;
+      currentTaskAbort = null;
+      unregisterStopKey();
+    }
+    if (err.name === "AbortError" || !revisionGuard.isCurrent(myRevision)) {
       return { ok: false, message: "Cancelled" };
     }
     const msg = err.message || String(err);
