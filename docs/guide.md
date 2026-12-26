@@ -52,6 +52,12 @@ Open **Tasks** to run or add 1-click custom macros, for example:
 - **Quick Note:** `Notepad kholo aur likho Today's notes:`
 - **Take Screenshot:** `Screenshot lo` (saved in `Pictures/SkyMate`)
 
+- **Select Area Privacy Crop:** Click **`Full screen`** in the top bar (or say `"area select karo"`) and drag a rectangle. AI vision only captures and uploads that selected area, and click coordinates map accurately back to the desktop. Right-click the button (or say `"clear area"`) to reset to full screen.
+- **Guide-Only Mode, App Exclusions & Pacing:** Configure under **Connections** — block clicks entirely, prevent screenshots of password managers/banking apps, and choose `Fast` (`80ms`), `Balanced` (`280ms`), or `Deliberate` (`900ms`) step pacing.
+- **System Doctor (`Activity → Run Doctor` or `npm.cmd run doctor`):** Checks Node.js, Electron, scripts, offline Speech Recognizer, and Warm Win32 Daemon latency without capturing the screen or printing API keys.
+- **Saved Workflows (`Tasks → Saved Workflows`):** Run parameterized templates like `workflow yt_search lofi music` or `workflow quick_note Meeting at 10`.
+- **CLI & MCP Server:** Run `npm.cmd run cli -- "Chrome kholo"` from terminal, or connect Claude Code / Cursor / Codex / OpenCode / Antigravity using **Connections → MCP Server**.
+
 ## Theme & Floating Bar
 
 - Use the **Light / Dark / Auto** switcher at the bottom of the sidebar.

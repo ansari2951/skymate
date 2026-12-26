@@ -23,7 +23,19 @@ const {
   normalizeExcludedApps,
   isExcludedWindow,
   pacingDelayMs,
+  normalizeRegion,
+  mapPointFromCapture,
 } = require("../src/session-policy");
+const {
+  defaultWorkflows,
+  extractVariables,
+  renderWorkflow,
+  normalizeWorkflow,
+  parseWorkflowInvocation,
+} = require("../src/workflows");
+const { runDoctor, formatDoctorText } = require("../src/doctor");
+const { inspectCommand } = require("../bin/skymate-cli");
+const { TOOLS, handleRpcRequest, handleToolCall, getPrintConfig } = require("../src/mcp");
 
 test("local Hinglish commands parse correctly", () => {
   assert.deepEqual(parseCommand("Notepad kholo")[0].type, "open_app");
@@ -305,4 +317,84 @@ test("session policy enforces revisions, guide-only, exclusions, and pacing", ()
   assert.equal(pacingDelayMs("fast"), 80);
   assert.equal(pacingDelayMs("balanced"), 280);
   assert.equal(pacingDelayMs("deliberate"), 900);
+});
+
+test("privacy region crop normalization and coordinate mapping work cleanly", () => {
+  const clamped = normalizeRegion({ x: -20, y: 100, width: 800, height: 600 }, { width: 1920, height: 1080 });
+  assert.deepEqual(clamped, { x: 0, y: 100, width: 800, height: 600 });
+  assert.equal(normalizeRegion({ x: 0, y: 0, width: 10, height: 10 }, { width: 1920, height: 1080 }), null);
+
+  const pt = mapPointFromCapture(200, 150, { originX: 400, originY: 100, scaleX: 1.5, scaleY: 2 });
+  assert.deepEqual(pt, { x: 700, y: 400 });
+
+  assert.equal(isActionAllowedInGuideMode({ type: "select_region" }), true);
+  assert.equal(isActionAllowedInGuideMode({ type: "clear_region" }), true);
+  assert.equal(isActionAllowedInGuideMode({ type: "run_doctor" }), true);
+  assert.equal(understandIntent("area select karo")[0].type, "select_region");
+  assert.equal(understandIntent("clear area")[0].type, "clear_region");
+  assert.equal(understandIntent("doctor check")[0].type, "run_doctor");
+});
+
+test("parameterized workflows extract variables, render, and parse invocations", () => {
+  assert.deepEqual(extractVariables(["YouTube pe {{query}} search karo"]), ["query"]);
+  const wf = normalizeWorkflow({ name: "Demo Note", steps: "Notepad kholo\nlikho {{text}}" });
+  assert.deepEqual(renderWorkflow(wf, { text: "Salam" }), ["Notepad kholo", "likho Salam"]);
+  assert.throws(() => renderWorkflow(wf, {}), /Missing workflow value/);
+
+  const inv = parseWorkflowInvocation("workflow yt_search lofi music", defaultWorkflows);
+  assert.equal(inv.found, true);
+  assert.equal(inv.expandedSteps[0], "YouTube pe lofi music search karo");
+
+  const multi = parseWorkflowInvocation("workflow remind_me 5 chai piyo", defaultWorkflows);
+  assert.equal(multi.found, true);
+  assert.equal(multi.expandedSteps[0], "5 minute baad chai piyo ka yaad dila dena");
+
+  const missing = parseWorkflowInvocation("workflow nonexistent foo", defaultWorkflows);
+  assert.equal(missing.found, false);
+});
+
+test("doctor runs read-only checks without leaking secrets or capturing screen", async () => {
+  const report = await runDoctor({ liveChecks: false });
+  assert.equal(report.ok, true);
+  assert.equal(report.privacy.screenCaptured, false);
+  assert.equal(report.privacy.secretsPrinted, false);
+  assert.match(formatDoctorText(report), /SkyMate Doctor/);
+});
+
+test("CLI inspector previews local, workflow, and guide-only plans safely", () => {
+  const plan = inspectCommand("Chrome kholo", { guideOnly: true });
+  assert.equal(plan.mode, "local");
+  assert.equal(plan.actions[0].allowedInGuideOnly, false);
+
+  const wfPlan = inspectCommand("workflow yt_search nodejs tutorial");
+  assert.equal(wfPlan.mode, "workflow");
+  assert.equal(wfPlan.actions[0].action.type, "open_url");
+
+  const fallback = inspectCommand("Click the blue Sign In button on the webpage");
+  assert.equal(fallback.mode, "ai_fallback");
+});
+
+test("MCP server handles initialize, tools/list, parse, act dry-run, and print-config", async () => {
+  const initRes = await handleRpcRequest({ id: 1, method: "initialize" });
+  assert.equal(initRes.result.serverInfo.name, "skymate-mcp");
+
+  const listRes = await handleRpcRequest({ id: 2, method: "tools/list" });
+  assert.equal(listRes.result.tools.length, TOOLS.length);
+  assert.ok(listRes.result.tools.some((t) => t.name === "skymate_doctor"));
+  assert.ok(listRes.result.tools.some((t) => t.name === "skymate_act"));
+
+  const parseRes = await handleToolCall("skymate_parse", { command: "notepd open krdo" });
+  const parsed = JSON.parse(parseRes.content[0].text);
+  assert.equal(parsed.actions[0].app, "notepad");
+
+  const blocked = await handleToolCall("skymate_act", {
+    action: { type: "click", x: 100, y: 200, target: "Pay now" },
+    guideOnly: true,
+    dryRun: true,
+  });
+  assert.equal(blocked.isError, true);
+
+  assert.match(getPrintConfig("claude"), /mcpServers/);
+  assert.match(getPrintConfig("codex"), /codex mcp add skymate/);
+  assert.match(getPrintConfig("opencode"), /"skymate"/);
 });

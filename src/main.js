@@ -37,16 +37,23 @@ const {
   isActionAllowedInGuideMode,
   isExcludedWindow,
   pacingDelayMs,
+  normalizeRegion,
+  mapPointFromCapture,
 } = require("./session-policy");
+const { runDoctor, formatDoctorText } = require("./doctor");
+const { defaultWorkflows, parseWorkflowInvocation } = require("./workflows");
+const { getPrintConfig } = require("./mcp");
 const win = getPlatformController();
 const pkg = require("../package.json");
 
 let dashboardWin = null;
 let barWin = null;
 let overlayWin = null;
+let regionWin = null;
 let islandWin = null;
 let coachWin = null;
 let setupWin = null;
+let captureRegion = null; // null = full screen; else { x, y, width, height } in logical DIP coords
 let tray = null;
 let configStore = null;
 let wakeProc = null;
@@ -250,6 +257,47 @@ function toggleIsland() {
   else isl.showInactive();
 }
 
+function openRegionSelector() {
+  if (regionWin && !regionWin.isDestroyed()) {
+    regionWin.show();
+    regionWin.focus();
+    return;
+  }
+  const { x, y, width, height } = screen.getPrimaryDisplay().bounds;
+  regionWin = new BrowserWindow({
+    x,
+    y,
+    width,
+    height,
+    frame: false,
+    transparent: true,
+    alwaysOnTop: true,
+    skipTaskbar: true,
+    resizable: false,
+    movable: false,
+    fullscreenable: false,
+    webPreferences: {
+      preload: path.join(__dirname, "preload.js"),
+      contextIsolation: true,
+      nodeIntegration: false,
+    },
+  });
+  regionWin.loadFile(path.join(__dirname, "ui", "region.html"));
+  regionWin.on("closed", () => { regionWin = null; });
+}
+
+function closeRegionSelector() {
+  if (regionWin && !regionWin.isDestroyed()) {
+    regionWin.close();
+  }
+  regionWin = null;
+}
+
+function clearCaptureRegion() {
+  captureRegion = null;
+  emit("region-updated", null);
+}
+
 function openCoachWindow() {
   if (coachWin && !coachWin.isDestroyed()) {
     coachWin.show();
@@ -334,8 +382,15 @@ function createTray() {
     { label: "Open SkyMate Dashboard", click: () => createDashboard() },
     { label: "Toggle Floating Bar (Ctrl+Space)", click: () => toggleFloatingBar() },
     { label: "Toggle Island Status Pill", click: () => toggleIsland() },
+    { label: "Select Area (Privacy Crop)", click: () => openRegionSelector() },
+    { label: "Clear Selected Area", click: () => clearCaptureRegion() },
     { label: "Open Coach (Commands)", click: () => openCoachWindow() },
     { label: "Setup Wizard", click: () => openSetupWindow() },
+    { label: "Run System Doctor", click: async () => {
+      const report = await runDoctor({ liveChecks: true });
+      addLog(report.ok ? "system" : "error", formatDoctorText(report));
+      createDashboard();
+    } },
     { label: "Stop Current Task (Esc)", click: () => stopTask() },
     { type: "separator" },
     {
@@ -353,26 +408,56 @@ function createTray() {
 
 async function captureScreen() {
   const primary = screen.getPrimaryDisplay();
-  const realW = Math.round(primary.size.width * (primary.scaleFactor || 1));
-  const realH = Math.round(primary.size.height * (primary.scaleFactor || 1));
-  const maxW = 1280;
-  const thumbW = Math.min(realW, maxW);
-  const thumbH = Math.round((realH / realW) * thumbW);
+  const scaleFactor = primary.scaleFactor || 1;
+  const realW = Math.round(primary.size.width * scaleFactor);
+  const realH = Math.round(primary.size.height * scaleFactor);
 
   const sources = await desktopCapturer.getSources({
     types: ["screen"],
-    thumbnailSize: { width: thumbW, height: thumbH },
+    thumbnailSize: { width: realW, height: realH },
   });
   if (!sources.length) throw new Error("Screen capture failed.");
-  const thumb = sources[0].thumbnail;
-  const sz = thumb.getSize();
+
+  let img = sources[0].thumbnail;
+  let originX = 0;
+  let originY = 0;
+  let regionRealW = realW;
+  let regionRealH = realH;
+
+  if (captureRegion) {
+    const cropRect = {
+      x: Math.max(0, Math.min(realW - 1, Math.round(captureRegion.x * scaleFactor))),
+      y: Math.max(0, Math.min(realH - 1, Math.round(captureRegion.y * scaleFactor))),
+      width: Math.max(40, Math.round(captureRegion.width * scaleFactor)),
+      height: Math.max(40, Math.round(captureRegion.height * scaleFactor)),
+    };
+    cropRect.width = Math.min(cropRect.width, realW - cropRect.x);
+    cropRect.height = Math.min(cropRect.height, realH - cropRect.y);
+    if (cropRect.width >= 40 && cropRect.height >= 40) {
+      img = img.crop(cropRect);
+      originX = cropRect.x;
+      originY = cropRect.y;
+      regionRealW = cropRect.width;
+      regionRealH = cropRect.height;
+    }
+  }
+
+  const maxW = 1280;
+  const curSize = img.getSize();
+  if (curSize.width > maxW) {
+    const targetH = Math.round((curSize.height / curSize.width) * maxW);
+    img = img.resize({ width: maxW, height: targetH, quality: "good" });
+  }
+  const sz = img.getSize();
   return {
-    nativeImage: thumb,
-    jpegBase64: thumb.toJPEG(62).toString("base64"),
+    nativeImage: img,
+    jpegBase64: img.toJPEG(62).toString("base64"),
     width: sz.width,
     height: sz.height,
-    scaleX: realW / sz.width,
-    scaleY: realH / sz.height,
+    originX,
+    originY,
+    scaleX: regionRealW / sz.width,
+    scaleY: regionRealH / sz.height,
   };
 }
 
@@ -439,6 +524,18 @@ async function executeAction(action) {
     case "hide_numbers":
       hideNumberOverlay();
       return "Numbered badges hidden";
+    case "select_region":
+      openRegionSelector();
+      return "Screen area selector khol diya — drag karke area select karo.";
+    case "clear_region":
+      clearCaptureRegion();
+      return "Full screen capture wapas active hai.";
+    case "run_doctor": {
+      const report = await runDoctor({ liveChecks: true });
+      const text = formatDoctorText(report);
+      emit("doctor-report", report);
+      return text;
+    }
     case "set_reminder":
       reminders.schedule({ ms: action.ms, message: action.message });
       return action.label;
@@ -598,8 +695,18 @@ async function runCommand(rawInput) {
       addLog("system", `Context: "${resolvedInput}"`);
     }
 
-    // 1. Run SkyMate Offline Intent Brain (exact commands + fuzzy typos + Roman Urdu slang)
-    const localActions = understandIntent(resolvedInput);
+    // 0b. Expand parameterized workflows ("workflow yt_search lofi music")
+    const savedWorkflows = sessionCfg.workflows || defaultWorkflows;
+    const wfMatch = parseWorkflowInvocation(resolvedInput, savedWorkflows);
+    if (wfMatch && !wfMatch.found) {
+      throw new Error(`Workflow nahi mila: "${wfMatch.requestedId}". Tasks tab mein available workflows dekhein.`);
+    }
+    const localActions = wfMatch?.found
+      ? wfMatch.expandedSteps.flatMap((stepText) => understandIntent(stepText) || [])
+      : understandIntent(resolvedInput);
+    if (wfMatch?.found) {
+      addLog("system", `Workflow "${wfMatch.workflow.name}" (${wfMatch.expandedSteps.length} steps)`);
+    }
     if (localActions && localActions.length > 0) {
       let prevType = null;
       const total = localActions.length;
@@ -634,12 +741,12 @@ async function runCommand(rawInput) {
         if (action.type === "open_url" && /google\.com/i.test(action.url)) lastSite = "google";
         if (action.type === "arrange_window" && action.target) lastApp = action.target;
         const msgText =
-          ["battery_status", "wifi_status", "clipboard_read", "clipboard_ai", "ai_chat", "latest_screenshot"].includes(action.type)
+          ["battery_status", "wifi_status", "clipboard_read", "clipboard_ai", "ai_chat", "latest_screenshot", "run_doctor"].includes(action.type)
             ? result
             : action.label || result;
         addLog(["clipboard_ai", "ai_chat"].includes(action.type) ? "assistant" : "action", msgText);
-        setStatus("done", msgText, { step: i + 1, totalSteps: total });
-        if (i === total - 1 && msgText && action.type !== "clipboard_read") speakReply(msgText);
+        setStatus("done", action.type === "run_doctor" ? "System Doctor complete (Activity dekhein)" : msgText, { step: i + 1, totalSteps: total });
+        if (i === total - 1 && msgText && !["clipboard_read", "run_doctor"].includes(action.type)) speakReply(msgText);
         prevType = action.type;
         const delayMs = action.type === "open_app" || action.type === "open_url" ? 1400 : stepSpacing;
         if (total > 1) {
@@ -754,8 +861,9 @@ async function runCommand(rawInput) {
       }
 
       if (["click", "double_click", "right_click"].includes(action.type)) {
-        if (Number.isFinite(Number(action.x))) action.x = Math.round(Number(action.x) * (shot.scaleX || 1));
-        if (Number.isFinite(Number(action.y))) action.y = Math.round(Number(action.y) * (shot.scaleY || 1));
+        const mapped = mapPointFromCapture(action.x, action.y, shot);
+        action.x = mapped.x;
+        action.y = mapped.y;
       }
 
       // Smart UI-Automation snapping: if AI named a button/control, verify its exact center on Windows.
@@ -967,6 +1075,41 @@ app.whenReady().then(() => {
   ipcMain.handle("open-coach", () => openCoachWindow());
   ipcMain.handle("open-setup", () => openSetupWindow());
   ipcMain.handle("toggle-island", () => toggleIsland());
+  ipcMain.handle("list-workflows", () => configStore.getPublic().workflows || defaultWorkflows);
+  ipcMain.handle("run-doctor", async () => {
+    const report = await runDoctor({ liveChecks: true });
+    addLog(report.ok ? "system" : "error", formatDoctorText(report));
+    emit("doctor-report", report);
+    return report;
+  });
+  ipcMain.handle("get-mcp-config", (_e, client) => ({
+    client: client || "claude",
+    config: getPrintConfig(client || "claude"),
+  }));
+  ipcMain.handle("get-region", () => captureRegion);
+  ipcMain.handle("open-region", () => openRegionSelector());
+  ipcMain.handle("clear-region", () => {
+    clearCaptureRegion();
+    addLog("system", "Selected area clear kar diya — full screen active hai.");
+    return { ok: true };
+  });
+  ipcMain.handle("apply-region", (_e, rect) => {
+    const bounds = screen.getPrimaryDisplay().bounds;
+    const normalized = normalizeRegion(rect, bounds);
+    closeRegionSelector();
+    if (normalized) {
+      captureRegion = normalized;
+      emit("region-updated", captureRegion);
+      const msg = `Privacy area selected: ${captureRegion.width}×${captureRegion.height}px`;
+      addLog("system", msg);
+      setStatus("done", msg);
+    }
+    return captureRegion;
+  });
+  ipcMain.handle("cancel-region", () => {
+    closeRegionSelector();
+    return { ok: true };
+  });
   ipcMain.handle("get-logs", () => activityLog);
   ipcMain.handle("clear-logs", () => {
     activityLog.length = 0;
@@ -1081,6 +1224,7 @@ app.on("will-quit", () => {
   win.shutdown?.();
   if (liveSession) liveSession.stop();
   hideNumberOverlay();
+  closeRegionSelector();
 });
 
 app.on("window-all-closed", (e) => {

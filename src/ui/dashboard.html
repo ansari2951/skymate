@@ -81,6 +81,7 @@
         </select>
 
         <div class="topbar-right">
+          <button id="area-btn" class="stop-btn" title="Select screen area for AI capture (right-click to reset)">Full screen</button>
           <button id="update-btn" class="stop-btn" title="Check for updates">↓ Update</button>
           <button id="mode-badge" class="mode-badge" title="Click to change approval mode">Safe mode</button>
           <span id="mic-state" class="mic-state">Mic off</span>
@@ -264,6 +265,22 @@
             </div>
             <div id="conn-msg" class="note"></div>
           </div>
+
+          <div class="card" style="margin-top:16px">
+            <strong>MCP Server (Claude Code · Cursor · Codex · OpenCode)</strong>
+            <div class="note">Coding agents ko SkyMate se connect karo (zero-dependency stdio server, dry-run safe by default).</div>
+            <div class="row">
+              <select id="mcp-client-select">
+                <option value="claude">Claude Code</option>
+                <option value="cursor">Cursor</option>
+                <option value="codex">Codex</option>
+                <option value="opencode">OpenCode</option>
+                <option value="antigravity">Antigravity</option>
+              </select>
+              <button id="mcp-copy-btn" class="secondary">Copy MCP Config</button>
+            </div>
+            <pre id="mcp-preview" style="margin:0;padding:10px;border-radius:8px;background:var(--bg);border:1px solid var(--border);font-size:11.5px;overflow-x:auto;color:var(--muted)"></pre>
+          </div>
         </section>
 
         <!-- TASKS -->
@@ -287,6 +304,10 @@
               <button id="add-task-btn" class="primary">Save Task</button>
             </div>
           </div>
+
+          <h3 style="margin:26px 0 6px;font-size:16px">Saved Workflows (Templates)</h3>
+          <p class="page-sub" style="margin-bottom:12px">Reusable <code>{{variable}}</code> workflows — e.g. <code>workflow yt_search lofi music</code>.</p>
+          <div id="workflow-grid" class="task-grid"></div>
         </section>
 
         <!-- ACTIVITY -->
@@ -296,8 +317,13 @@
               <h2 class="page-title" style="margin-bottom:4px">Activity</h2>
               <p class="page-sub" style="margin:0">Recent commands, AI steps aur system logs (100% local).</p>
             </div>
-            <button id="clear-logs-btn" class="secondary">Clear logs</button>
+            <div class="row">
+              <button id="doctor-btn" class="secondary">Run Doctor</button>
+              <button id="clear-logs-btn" class="secondary">Clear logs</button>
+            </div>
           </div>
+
+          <div id="doctor-box" class="card" style="display:none;max-width:740px;margin-bottom:14px;gap:8px"></div>
 
           <input id="log-filter" type="text" placeholder="Filter logs..." style="width:100%;max-width:740px;margin-bottom:12px" />
           <div id="log-box" class="log-box" style="max-width:740px">

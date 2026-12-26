@@ -5,6 +5,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const { providerIds, defaultModels, validateApiKeyFormat } = require("./providers");
 const { defaultExcludedApps, normalizeExcludedApps } = require("./session-policy");
+const { defaultWorkflows, normalizeWorkflow } = require("./workflows");
 
 const defaultTasks = [
   { id: "study", name: "Study Mode", command: "Notepad kholo aur YouTube pe lofi music search karo" },
@@ -31,6 +32,7 @@ const defaults = {
   doubleSpaceEnabled: false,
   onboarded: false,
   tasks: defaultTasks,
+  workflows: defaultWorkflows,
   secrets: {},
 };
 
@@ -57,6 +59,7 @@ function createConfigStore(userDataDir, safeStorage) {
         ...parsed,
         models: { ...defaultModels(), ...(parsed.models || {}) },
         tasks: Array.isArray(parsed.tasks) ? parsed.tasks : structuredClone(defaultTasks),
+        workflows: Array.isArray(parsed.workflows) ? parsed.workflows : structuredClone(defaultWorkflows),
         secrets: { ...(parsed.secrets || {}) },
       };
     } catch {
@@ -91,6 +94,7 @@ function createConfigStore(userDataDir, safeStorage) {
       doubleSpaceEnabled: Boolean(cfg.doubleSpaceEnabled),
       onboarded: Boolean(cfg.onboarded),
       tasks: cfg.tasks || defaultTasks,
+      workflows: cfg.workflows || defaultWorkflows,
       keysSaved,
       encryptionAvailable: Boolean(safeStorage?.isEncryptionAvailable?.()),
     };
@@ -161,6 +165,10 @@ function createConfigStore(userDataDir, safeStorage) {
           name: t.name.trim().slice(0, 60),
           command: t.command.trim().slice(0, 300),
         }));
+    }
+
+    if (Array.isArray(input.workflows)) {
+      cfg.workflows = input.workflows.map(normalizeWorkflow).filter(Boolean);
     }
 
     if (input.clearKey && providerIds.includes(input.clearKey)) {

@@ -4,7 +4,7 @@
 
 <br /><br />
 
-[![Release](https://img.shields.io/badge/release-v0.5.0-52c7a4?style=flat-square)](releases/v0.5.0.md)
+[![Release](https://img.shields.io/badge/release-v1.1.0-52c7a4?style=flat-square)](releases/v1.1.0.md)
 [![OS](https://img.shields.io/badge/OS-Windows%20%7C%20macOS%20%7C%20Linux-2563eb?style=flat-square)](#download--releases)
 [![Electron](https://img.shields.io/badge/Electron-35-47848F?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![LinkedIn](https://img.shields.io/badge/Connect-LinkedIn-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/faizan-seo-outreach/)
@@ -14,16 +14,18 @@
 
 ---
 
-## What you can do in v0.2.0
+## What you can do in v1.1.0
 
 - **Browse & Search** — *“YouTube kholo.”* → *“YouTube pe lofi music search karo.”* → *“Neeche scroll karo.”*
 - **Take Notes** — *“Notepad kholo aur likho Meeting at 10.”* / *“likh dein Assalam o Alaikum.”*
 - **Arrange Windows** — *“Chrome aur Notepad side by side laga do.”* · *“Chrome left side.”* · *“Notepad minimize karo.”*
-- **Save Screenshots** — *“Screenshot lo”* / *“tasveer lo”* (saved in `Pictures/SkyMate`)
-- **System & Media** — *“awaz barhao”*, *“awaz kam karo”*, *“awaz band karo”*, *“Desktop dikhao”*, *“Copy karo”*, *“Paste karo”*
-- **Custom Tasks (Routines)** — Save and run 1-click macros from the **Tasks** tab (*Study Mode*, *Side by Side*, *Quick Note*)
-- **Offline Voice (Windows)** — Local **“Hey SkyMate”** wake word + offline **Mic** dictation + **6-second local mic test**
-- **Minimalist UI** — Matte dark theme with **Light / Dark / Auto** switcher, animated waveform, and sleek floating bar
+- **Save Screenshots & Privacy Crop** — *“Screenshot lo”* / *“tasveer lo”* · **`Area select karo`** (share only the dragged region with AI!)
+- **Saved Workflows** — *“workflow yt_search lofi music”* · *“workflow quick_note Hello”* (`{{variable}}` templates!)
+- **Safety & Speed** — **Guide-Only Mode**, **App Exclusions**, **Mid-Task Revision**, **Action Speed Pacing**, **Warm Win32 Daemon (`2–3ms`)**
+- **Doctor · CLI · MCP Server** — `npm.cmd run doctor`, `npm.cmd run cli -- "Chrome kholo"`, and zero-dependency `src/mcp.js` for Claude Code / Cursor / Codex / OpenCode / Antigravity
+- **System & Media** — *“battery kitni hai?”*, *“wifi status batao”*, *“screen lock karo”*, *“awaz barhao”*, *“awaz kam karo”*, *“Desktop dikhao”*
+- **Timers & Clipboard** — *“10 minute baad chai ka yaad dila dena”* · *“clipboard padh ke sunao”* · *“jo copy kiya summarize karo”*
+- **Offline Voice (Windows)** — Local **“Hey SkyMate”** wake word + offline **Mic** dictation + **TTS speaking speed** + **6-second local mic test**
 
 **`Ctrl + Space`** toggles the floating bar. **`Esc`** stops any running task. [Full desktop guide](docs/guide.md)
 
@@ -84,10 +86,23 @@ Requires **Node.js 22+** and **Git** on Windows 10/11.
 git clone https://github.com/ansari2951/skymate.git
 cd skymate
 npm.cmd ci
-npm.cmd start      # Run SkyMate in development
-npm.cmd test       # Run unit tests
+npm.cmd start          # Run SkyMate desktop app
+npm.cmd test           # Run unit tests
+npm.cmd run doctor     # Read-only health check (Speech, Win32 daemon, scripts)
+npm.cmd run cli -- "Chrome kholo"   # CLI dry-run preview
+npm.cmd run mcp -- --status         # MCP server status
 npm.cmd run dist:win   # Build Windows installer & portable ZIP into dist/
 ```
+
+### Connect Coding Agents via MCP (Claude Code, Cursor, Codex, OpenCode, Antigravity)
+
+```powershell
+node src/mcp.js --print-config claude
+node src/mcp.js --print-config codex
+node src/mcp.js --print-config opencode
+```
+
+Or copy the snippet directly from **Connections → MCP Server** inside SkyMate.
 
 See [TESTING.md](TESTING.md) for automated test details and manual verification checks.
 
@@ -96,7 +111,7 @@ See [TESTING.md](TESTING.md) for automated test details and manual verification 
 ## Docs
 
 - [Desktop Guide](docs/guide.md)
-- [Release Notes (v0.2.0)](releases/v0.2.0.md)
+- [Release Notes (v1.1.0)](releases/v1.1.0.md)
 - [Security Policy](SECURITY.md)
 - [Testing Guide](TESTING.md)
 

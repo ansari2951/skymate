@@ -86,7 +86,16 @@ function understandIntent(rawInput) {
     if (rem) return [{ type: "set_reminder", ...rem }];
   }
 
-  // 1c. System Info & Lock ("battery kitni hai", "wifi status", "screen lock karo")
+  // 1c. System Info, Diagnostics, Region & Lock
+  if (/\b(doctor|diagnostic|diagnostics|health check|system check)\b/i.test(lower)) {
+    return [{ type: "run_doctor", label: "System Doctor check chala raha hoon" }];
+  }
+  if (/\b(clear area|clear region|full screen share|region clear|reset area)\b/i.test(lower)) {
+    return [{ type: "clear_region", label: "Full screen capture wapas set kar diya" }];
+  }
+  if (/\b(select area|select region|area select|region select|crop screen|crop area)\b/i.test(lower)) {
+    return [{ type: "select_region", label: "Screen area selector khol raha hoon" }];
+  }
   if (/\b(battery|charge|charging)\b/i.test(lower)) {
     return [{ type: "battery_status", label: "Battery check kar raha hoon" }];
   }

@@ -2,12 +2,15 @@
 
 This guide covers automated unit tests, syntax validation, and manual desktop checks for SkyMate.
 
-## Quick Automated Tests
+## Quick Automated Tests & Diagnostics
 
 Run the built-in Node.js test suite (no external test runner needed):
 
 ```powershell
 npm.cmd test
+npm.cmd run doctor
+npm.cmd run cli -- "Chrome kholo"
+npm.cmd run mcp -- --status
 ```
 
 What `test/awaaz.test.js` covers:

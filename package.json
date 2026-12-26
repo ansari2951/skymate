@@ -1,14 +1,21 @@
 {
   "name": "skymate",
   "productName": "SkyMate",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "private": true,
   "author": "Faizan (https://www.linkedin.com/in/faizan-seo-outreach/)",
   "description": "Just say Hey SkyMate. Open-source desktop voice assistant for Windows, macOS, and Linux in Roman Urdu, Hinglish, Hindi & English.",
   "main": "src/main.js",
+  "bin": {
+    "skymate-cli": "./bin/skymate-cli.js",
+    "skymate-mcp": "./src/mcp.js"
+  },
   "homepage": "https://www.linkedin.com/in/faizan-seo-outreach/",
   "scripts": {
     "start": "electron .",
+    "cli": "node bin/skymate-cli.js",
+    "mcp": "node src/mcp.js",
+    "doctor": "node src/doctor.js",
     "test": "node --test",
     "dist:win": "electron-builder --win --x64 --publish never",
     "dist:mac": "electron-builder --mac --arm64 --publish never",
@@ -19,6 +26,7 @@
     "productName": "SkyMate",
     "files": [
       "src/**/*",
+      "bin/**/*",
       "scripts/**/*",
       "assets/**/*",
       "package.json"

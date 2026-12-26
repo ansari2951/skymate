@@ -2,6 +2,8 @@ const $ = (id) => document.getElementById(id);
 
 let currentConfig = null;
 let providerList = [];
+let workflowList = [];
+let currentRegion = null;
 let allLogs = [];
 
 const heroCopy = {
@@ -176,14 +178,95 @@ function updateStatus(status) {
   $("mic-state").textContent = status.state === "listening" ? "Listening..." : "Mic off";
 }
 
+function renderRegionPill(region) {
+  currentRegion = region || null;
+  const btn = $("area-btn");
+  if (currentRegion) {
+    btn.textContent = `Area ${currentRegion.width}×${currentRegion.height}`;
+    btn.style.borderColor = "#52c7a4";
+    btn.style.color = "#52c7a4";
+    btn.title = "Privacy crop active — click to reselect, right-click to reset to full screen";
+  } else {
+    btn.textContent = "Full screen";
+    btn.style.borderColor = "";
+    btn.style.color = "";
+    btn.title = "Select screen area for AI capture (privacy crop)";
+  }
+}
+
+function renderDoctorReport(report) {
+  const box = $("doctor-box");
+  if (!report || !Array.isArray(report.checks)) return;
+  box.style.display = "flex";
+  box.innerHTML = "";
+  const heading = document.createElement("strong");
+  heading.textContent = `System Doctor v${report.version} — ${report.ok ? "ALL CHECKS OK" : "ISSUES FOUND"}`;
+  heading.style.color = report.ok ? "var(--accent)" : "var(--err)";
+  box.appendChild(heading);
+  for (const c of report.checks) {
+    const line = document.createElement("div");
+    line.className = "note";
+    line.textContent = `${c.ok ? "✅" : "❌"} ${c.label}: ${c.detail}`;
+    box.appendChild(line);
+  }
+}
+
+function renderWorkflows() {
+  const grid = $("workflow-grid");
+  grid.innerHTML = "";
+  if (!workflowList.length) {
+    grid.innerHTML = `<div class="note">Koi workflow saved nahi hai.</div>`;
+    return;
+  }
+  for (const wf of workflowList) {
+    const card = document.createElement("div");
+    card.className = "task-card";
+    const title = document.createElement("strong");
+    title.textContent = `${wf.name} (${wf.id})`;
+    const desc = document.createElement("p");
+    desc.textContent = wf.steps.join(" → ");
+    const argInput = document.createElement("input");
+    argInput.type = "text";
+    argInput.placeholder = `Args for: workflow ${wf.id} ...`;
+    argInput.style.padding = "7px 9px";
+    argInput.style.fontSize = "12px";
+    const actions = document.createElement("div");
+    actions.className = "task-actions";
+    const run = document.createElement("button");
+    run.className = "primary";
+    run.textContent = "Run";
+    run.onclick = () => {
+      const arg = argInput.value.trim();
+      const cmd = arg ? `workflow ${wf.id} ${arg}` : `workflow ${wf.id}`;
+      switchTab("home");
+      window.awaaz.runCommand(cmd);
+    };
+    actions.appendChild(run);
+    card.append(title, desc);
+    if (wf.steps.some((s) => s.includes("{{"))) card.appendChild(argInput);
+    card.appendChild(actions);
+    grid.appendChild(card);
+  }
+}
+
+async function refreshMcpPreview() {
+  const client = $("mcp-client-select").value || "claude";
+  const res = await window.awaaz.getMcpConfig(client);
+  $("mcp-preview").textContent = res?.config || "";
+}
+
 async function init() {
   providerList = await window.awaaz.listProviders();
   populateProviders();
   currentConfig = await window.awaaz.getConfig();
+  workflowList = await window.awaaz.listWorkflows();
+  renderRegionPill(await window.awaaz.getRegion());
   $("provider-select").value = currentConfig.provider;
   updateHeaderAndHero();
   syncConnectionForm();
   renderTasks();
+  renderWorkflows();
+  refreshMcpPreview().catch(() => {});
 
   allLogs = await window.awaaz.getLogs();
   renderLogs();
@@ -191,6 +274,32 @@ async function init() {
 
 $("open-coach-btn").addEventListener("click", () => window.awaaz.openCoach());
 $("toggle-island-btn").addEventListener("click", () => window.awaaz.toggleIsland());
+$("area-btn").addEventListener("click", () => window.awaaz.openRegion());
+$("area-btn").addEventListener("contextmenu", (e) => {
+  e.preventDefault();
+  window.awaaz.clearRegion();
+});
+$("mcp-client-select").addEventListener("change", () => refreshMcpPreview().catch(() => {}));
+$("mcp-copy-btn").addEventListener("click", async () => {
+  const text = $("mcp-preview").textContent || "";
+  if (!text) return;
+  try {
+    await navigator.clipboard.writeText(text);
+    $("mcp-copy-btn").textContent = "Copied!";
+    setTimeout(() => { $("mcp-copy-btn").textContent = "Copy MCP Config"; }, 1400);
+  } catch {
+    $("mcp-copy-btn").textContent = "Copy failed";
+  }
+});
+$("doctor-btn").addEventListener("click", async () => {
+  $("doctor-btn").textContent = "Checking...";
+  try {
+    const report = await window.awaaz.runDoctor();
+    renderDoctorReport(report);
+  } finally {
+    $("doctor-btn").textContent = "Run Doctor";
+  }
+});
 
 // Theme buttons
 for (const btn of document.querySelectorAll(".theme-btn")) {
@@ -485,6 +594,10 @@ window.awaaz.onConfigUpdated((cfg) => {
   currentConfig = cfg;
   updateHeaderAndHero();
   renderTasks();
+});
+window.awaaz.onRegionUpdated(renderRegionPill);
+window.awaaz.onDoctorReport((report) => {
+  renderDoctorReport(report);
 });
 window.awaaz.onStatus(updateStatus);
 window.awaaz.onWakeStatus((s) => {
