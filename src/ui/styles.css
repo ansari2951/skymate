@@ -209,6 +209,7 @@ html, body {
   border-radius: 8px;
   cursor: pointer;
   outline: none;
+  max-width: 190px;
 }
 .provider-pill:hover { background: var(--surface); border-color: var(--border); }
 .provider-pill option { background: var(--surface); color: var(--text); }
@@ -336,15 +337,64 @@ html, body {
   transition: border-color 0.15s;
 }
 .prompt-wrap:focus-within { border-color: var(--accent); }
-.prompt-wrap input {
+.prompt-wrap input,
+.prompt-wrap input[type="text"] {
   flex: 1;
   background: transparent;
   border: none;
+  border-radius: 0;
+  padding: 8px 4px;
+  box-shadow: none;
   color: var(--text);
   font-size: 14.5px;
   outline: none;
 }
+.prompt-wrap input:focus,
+.prompt-wrap input[type="text"]:focus {
+  border: none;
+  outline: none;
+}
 .prompt-wrap input::placeholder { color: var(--muted-2); }
+
+.reply-card {
+  width: 100%;
+  max-width: 580px;
+  margin-top: 16px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  padding: 13px 16px;
+  text-align: left;
+  box-shadow: var(--shadow);
+}
+.reply-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 6px;
+  font-size: 11.5px;
+  font-weight: 600;
+  color: var(--accent);
+}
+.reply-body {
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text);
+  white-space: pre-wrap;
+  max-height: 180px;
+  overflow-y: auto;
+}
+.reply-actions { display: flex; gap: 6px; }
+.mini-btn {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--muted);
+  border-radius: 6px;
+  padding: 2px 8px;
+  font-size: 11px;
+  cursor: pointer;
+}
+.mini-btn:hover { color: var(--text); border-color: var(--border-strong); }
 
 .icon-btn {
   width: 34px;

@@ -251,4 +251,51 @@ async function askChat({
   return language === "hinglish" || language === "roman_urdu" ? romanize(out) : out;
 }
 
-module.exports = { planNextAction, testConnection, askChat, extractJson, buildSystemPrompt };
+async function transcribeAudioWithGemini({
+  apiKey,
+  model = "gemini-2.5-flash",
+  wavBase64,
+  language = "roman_urdu",
+  signal,
+}) {
+  if (!apiKey) throw new Error("Gemini API key missing hai.");
+  if (!wavBase64) throw new Error("Audio clip empty hai.");
+  const langHint =
+    language === "roman_urdu"
+      ? "Write Urdu/Hindi speech in Roman Urdu (Latin letters, e.g. 'Chrome kholo aur YouTube chalao'). Write English words naturally."
+      : language === "hinglish"
+      ? "Write Hindi/Urdu speech in Hinglish (Latin letters, e.g. 'Notepad kholo aur likho hello')."
+      : language === "hindi"
+      ? "Write Hindi speech in Devanagari or English words naturally."
+      : "Transcribe accurately in English.";
+
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const res = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      contents: [
+        {
+          role: "user",
+          parts: [
+            {
+              text: `Transcribe the spoken command exactly. Return ONLY the plain spoken text (no quotes, no explanation). ${langHint}`,
+            },
+            { inline_data: { mime_type: "audio/wav", data: wavBase64 } },
+          ],
+        },
+      ],
+      generationConfig: { temperature: 0 },
+    }),
+    signal,
+  });
+  if (!res.ok) {
+    const body = await res.text();
+    throw new Error(`Voice transcribe error (${res.status}): ${body.slice(0, 200)}`);
+  }
+  const data = await res.json();
+  const text = String(data.candidates?.[0]?.content?.parts?.[0]?.text || "").trim();
+  return language === "roman_urdu" || language === "hinglish" ? romanize(text) : text;
+}
+
+module.exports = { planNextAction, testConnection, askChat, transcribeAudioWithGemini, extractJson, buildSystemPrompt };

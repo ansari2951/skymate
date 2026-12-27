@@ -42,7 +42,7 @@ try {
 
     while ($true) {
         $result = $engine.Recognize([TimeSpan]::FromSeconds(10))
-        if ($null -ne $result -and $result.Confidence -ge 0.45) {
+        if ($null -ne $result -and $result.Confidence -ge 0.62) {
             $safeText = $result.Text.Replace('\', '\\').Replace('"', '\"')
             [Console]::Out.WriteLine("{`"event`":`"heard`",`"text`":`"$safeText`",`"confidence`":$([Math]::Round($result.Confidence, 2))}")
             [Console]::Out.Flush()

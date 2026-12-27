@@ -288,6 +288,16 @@ async function lockScreen() {
   await runPowerShell(`rundll32.exe user32.dll,LockWorkStation`);
 }
 
+async function waitForWindow(target, timeoutMs = 3500) {
+  if (process.platform !== "win32" || !target) return false;
+  try {
+    await daemon.call("waitwin", { target: String(target), timeoutMs }, timeoutMs + 1500);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 async function getActiveWindowTitle() {
   if (process.platform !== "win32") return "";
   try {
@@ -326,6 +336,7 @@ module.exports = {
   getBatteryStatus,
   getWifiStatus,
   lockScreen,
+  waitForWindow,
   getActiveWindowTitle,
   warmup,
   shutdown,

@@ -1,6 +1,19 @@
 const input = document.getElementById("input");
 const wave = document.getElementById("wave");
+const micBtn = document.getElementById("bar-mic");
 const dots = [...document.querySelectorAll("#dots span")];
+
+const wavRecorder = window.SkyMic?.createWavRecorder?.();
+let hasGeminiKey = false;
+let micActive = false;
+
+window.awaaz.getConfig?.().then((cfg) => {
+  hasGeminiKey = Boolean(cfg?.keysSaved?.gemini);
+}).catch(() => {});
+
+window.awaaz.onConfigUpdated?.((cfg) => {
+  hasGeminiKey = Boolean(cfg?.keysSaved?.gemini);
+});
 
 function submit() {
   const text = input.value.trim();
@@ -16,6 +29,89 @@ document.getElementById("open-dash").addEventListener("click", () => window.awaa
 input.addEventListener("keydown", (e) => {
   if (e.key === "Enter") submit();
   if (e.key === "Escape") window.awaaz.hideBar();
+});
+
+async function finishBarWav() {
+  if (!wavRecorder?.active) return;
+  micActive = false;
+  micBtn.classList.remove("listening");
+  input.placeholder = "Awaaz samajh raha hoon...";
+  try {
+    const rec = await wavRecorder.stop();
+    if (!rec || rec.silent) {
+      wave.classList.remove("active");
+      input.placeholder = "Kuch sunai nahi diya...";
+      return;
+    }
+    const res = await window.awaaz.transcribeAudio(rec.wavBase64);
+    wave.classList.remove("active");
+    if (res?.ok && res.text) {
+      input.placeholder = res.text;
+      await window.awaaz.runCommand(res.text);
+    } else {
+      input.placeholder = res?.error || "Hey SkyMate, Chrome kholo...";
+    }
+  } catch (err) {
+    wave.classList.remove("active");
+    input.placeholder = err.message;
+  }
+}
+
+micBtn.addEventListener("click", async () => {
+  if (micActive) {
+    if (wavRecorder?.active) {
+      await finishBarWav();
+    } else {
+      micActive = false;
+      micBtn.classList.remove("listening");
+      wave.classList.remove("active");
+      await window.awaaz.stopDictation();
+    }
+    return;
+  }
+
+  if (hasGeminiKey && wavRecorder) {
+    try {
+      micActive = true;
+      micBtn.classList.add("listening");
+      wave.classList.add("active");
+      input.placeholder = "Sun raha hoon... Dobara click karo jab bol lo";
+      await wavRecorder.start({
+        maxMs: 7000,
+        onAutoStop: () => finishBarWav(),
+      });
+      return;
+    } catch (err) {
+      micActive = false;
+      micBtn.classList.remove("listening");
+      wave.classList.remove("active");
+      input.placeholder = `Mic error: ${err.message}`;
+      return;
+    }
+  }
+
+  micActive = true;
+  micBtn.classList.add("listening");
+  wave.classList.add("active");
+  input.placeholder = "Sun raha hoon... Boliye!";
+  try {
+    const res = await window.awaaz.dictateOnce();
+    micActive = false;
+    micBtn.classList.remove("listening");
+    wave.classList.remove("active");
+    if (res?.ok && res.text) {
+      input.value = "";
+      input.placeholder = res.text;
+      await window.awaaz.runCommand(res.text);
+    } else {
+      input.placeholder = res?.error || "Hey SkyMate, Chrome kholo...";
+    }
+  } catch (err) {
+    micActive = false;
+    micBtn.classList.remove("listening");
+    wave.classList.remove("active");
+    input.placeholder = err.message;
+  }
 });
 
 window.awaaz.onFocusInput(() => {

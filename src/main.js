@@ -22,7 +22,7 @@ const { spawn } = require("node:child_process");
 const { understandIntent } = require("./brain");
 const { needsApproval, validateAiAction } = require("./guard");
 const { createConfigStore } = require("./config");
-const { planNextAction, testConnection, askChat } = require("./ai");
+const { planNextAction, testConnection, askChat, transcribeAudioWithGemini } = require("./ai");
 const { createContextMemory } = require("./context-memory");
 const { createReminderManager } = require("./reminders");
 const { checkForUpdates } = require("./updates");
@@ -368,10 +368,12 @@ function toggleFloatingBar() {
   const bar = createFloatingBar();
   if (bar.isVisible()) {
     bar.hide();
+    emit("bar-visibility", false);
   } else {
     bar.show();
     bar.focus();
     bar.webContents.send("focus-input");
+    emit("bar-visibility", true);
   }
 }
 
@@ -515,9 +517,27 @@ async function executeAction(action) {
     case "show_desktop":
       await win.showDesktop();
       return "Toggled desktop";
-    case "arrange_window":
+    case "arrange_window": {
+      if (action.op === "side_by_side") {
+        // Smart auto-launch: if Chrome/Notepad isn't open yet, open & wait before tiling!
+        const ensureOpen = async (name) => {
+          if (!name) return;
+          const ok = await win.waitForWindow?.(name, 250);
+          if (!ok) {
+            try {
+              await win.openApp(name);
+              await win.waitForWindow?.(name, 3500);
+            } catch {
+              // Keep going to arrange whichever is available
+            }
+          }
+        };
+        await ensureOpen(action.target);
+        await ensureOpen(action.secondTarget);
+      }
       await win.arrangeWindow(action);
       return action.label || "Window arranged";
+    }
     case "show_numbers":
       showNumberOverlay();
       return "Numbered badges shown (1-16)";
@@ -745,12 +765,21 @@ async function runCommand(rawInput) {
             ? result
             : action.label || result;
         addLog(["clipboard_ai", "ai_chat"].includes(action.type) ? "assistant" : "action", msgText);
+        if (["battery_status", "wifi_status", "clipboard_read", "clipboard_ai", "ai_chat", "done"].includes(action.type)) {
+          emit("reply", { text: msgText, kind: action.type });
+        }
         setStatus("done", action.type === "run_doctor" ? "System Doctor complete (Activity dekhein)" : msgText, { step: i + 1, totalSteps: total });
         if (i === total - 1 && msgText && !["clipboard_read", "run_doctor"].includes(action.type)) speakReply(msgText);
         prevType = action.type;
-        const delayMs = action.type === "open_app" || action.type === "open_url" ? 1400 : stepSpacing;
-        if (total > 1) {
-          await new Promise((r) => setTimeout(r, delayMs));
+        if (total > 1 && i < total - 1) {
+          if (action.type === "open_app" && win.waitForWindow) {
+            const focused = await win.waitForWindow(action.app || action.name, 3500);
+            if (!focused) await new Promise((r) => setTimeout(r, 900));
+            else await new Promise((r) => setTimeout(r, 180));
+          } else {
+            const delayMs = action.type === "open_url" ? 1200 : stepSpacing;
+            await new Promise((r) => setTimeout(r, delayMs));
+          }
         }
       }
       if (revisionGuard.isCurrent(myRevision)) {
@@ -847,6 +876,7 @@ async function runCommand(rawInput) {
         const reply = action.reply || "Kaam ho gaya!";
         memory.record({ command: redactSensitive(input), reply: redactSensitive(reply) });
         addLog("assistant", reply);
+        emit("reply", { text: reply, kind: "done" });
         setStatus("done", reply);
         speakReply(reply);
         break;
@@ -1013,6 +1043,8 @@ function dictateOnce() {
     return Promise.resolve({ ok: false, error: "Local dictation currently supports Windows." });
   }
   stopDictation();
+  const shouldResumeWake = Boolean(wakeProc);
+  if (shouldResumeWake) stopWakeWord();
   return new Promise((resolve) => {
     const scriptPath = path.join(__dirname, "..", "scripts", "dictate.ps1");
     dictateProc = spawn(
@@ -1026,6 +1058,9 @@ function dictateOnce() {
       if (settled) return;
       settled = true;
       dictateProc = null;
+      if (shouldResumeWake && configStore?.getPublic?.().wakeWordEnabled) {
+        startWakeWord();
+      }
       resolve(res);
     };
 
@@ -1066,7 +1101,11 @@ app.whenReady().then(() => {
 
   globalShortcut.register("CommandOrControl+Space", toggleFloatingBar);
 
-  if (configStore.getPublic().wakeWordEnabled) {
+  const pubCfg = configStore.getPublic();
+  if (pubCfg.floatingBarEnabled) {
+    barWin.showInactive();
+  }
+  if (pubCfg.wakeWordEnabled) {
     startWakeWord();
   }
 
@@ -1209,8 +1248,33 @@ app.whenReady().then(() => {
     stopDictation();
     return { ok: true };
   });
+  ipcMain.handle("transcribe-audio", async (_e, wavBase64) => {
+    const cfg = configStore.getPublic();
+    const apiKey = configStore.getApiKey("gemini");
+    if (!apiKey) {
+      return { ok: false, error: "no_gemini_key" };
+    }
+    const resumeWake = Boolean(wakeProc);
+    if (resumeWake) stopWakeWord();
+    try {
+      const model = cfg.models?.gemini || "gemini-2.5-flash";
+      const text = await transcribeAudioWithGemini({
+        apiKey,
+        model,
+        wavBase64,
+        language: cfg.language,
+      });
+      if (!text) return { ok: false, error: "Kuch sunai nahi diya — dobara bolo." };
+      return { ok: true, text };
+    } catch (err) {
+      return { ok: false, error: err.message };
+    } finally {
+      if (resumeWake && configStore?.getPublic?.().wakeWordEnabled) startWakeWord();
+    }
+  });
   ipcMain.handle("hide-bar", () => {
     if (barWin && !barWin.isDestroyed()) barWin.hide();
+    emit("bar-visibility", false);
   });
   ipcMain.handle("open-dashboard", () => createDashboard());
 });

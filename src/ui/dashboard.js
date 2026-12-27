@@ -345,20 +345,70 @@ $("wake-quick-btn").addEventListener("click", async () => {
   updateHeaderAndHero();
 });
 
-// Local Windows Speech Recognition dictation (no Electron "Mic error: network"!)
+// Smart Multilingual Voice Input:
+//   - If Gemini key is saved: records crisp 16kHz WAV -> Gemini transcribes Roman Urdu/Hinglish/Urdu/Hindi/English accurately!
+//   - Otherwise: falls back to offline Windows Speech Recognition (scripts/dictate.ps1).
+const wavRecorder = window.SkyMic?.createWavRecorder?.();
 let isListening = false;
+
+async function finishWavRecording() {
+  if (!wavRecorder?.active) return;
+  isListening = false;
+  $("mic-btn").classList.remove("listening");
+  updateStatus({ state: "working", message: "Awaaz samajh raha hoon..." });
+  try {
+    const rec = await wavRecorder.stop();
+    if (!rec || rec.silent) {
+      updateStatus({ state: "error", message: "Kuch sunai nahi diya — mic ke paas dobara bolo." });
+      return;
+    }
+    const res = await window.awaaz.transcribeAudio(rec.wavBase64);
+    if (res?.ok && res.text) {
+      $("cmd-input").value = res.text;
+      await submitCommand();
+    } else {
+      updateStatus({ state: "error", message: res?.error || "Transcription fail ho gayi." });
+    }
+  } catch (err) {
+    updateStatus({ state: "error", message: `Mic error: ${err.message}` });
+  }
+}
+
 $("mic-btn").addEventListener("click", async () => {
   if (isListening) {
-    isListening = false;
-    $("mic-btn").classList.remove("listening");
-    await window.awaaz.stopDictation();
-    updateStatus({ state: "idle", message: "Mic off" });
+    if (wavRecorder?.active) {
+      await finishWavRecording();
+    } else {
+      isListening = false;
+      $("mic-btn").classList.remove("listening");
+      await window.awaaz.stopDictation();
+      updateStatus({ state: "idle", message: "Mic off" });
+    }
     return;
+  }
+
+  // Prefer Gemini multimodal audio when user has saved a Gemini API key (understands Roman Urdu!)
+  if (currentConfig?.keysSaved?.gemini && wavRecorder) {
+    try {
+      isListening = true;
+      $("mic-btn").classList.add("listening");
+      updateStatus({ state: "listening", message: "Sun raha hoon... Dobara click karo jab bol lo (ya 7s auto-stop)" });
+      await wavRecorder.start({
+        maxMs: 7000,
+        onAutoStop: () => finishWavRecording(),
+      });
+      return;
+    } catch (err) {
+      isListening = false;
+      $("mic-btn").classList.remove("listening");
+      updateStatus({ state: "error", message: `Mic access error: ${err.message}` });
+      return;
+    }
   }
 
   isListening = true;
   $("mic-btn").classList.add("listening");
-  updateStatus({ state: "listening", message: "Mic start ho raha hai..." });
+  updateStatus({ state: "listening", message: "Mic start ho raha hai (offline English)..." });
   try {
     const res = await window.awaaz.dictateOnce();
     isListening = false;
@@ -595,6 +645,29 @@ window.awaaz.onConfigUpdated((cfg) => {
   updateHeaderAndHero();
   renderTasks();
 });
+$("reply-close-btn").addEventListener("click", () => {
+  $("reply-card").style.display = "none";
+});
+$("reply-copy-btn").addEventListener("click", async () => {
+  const txt = $("reply-body").textContent || "";
+  if (!txt) return;
+  try {
+    await navigator.clipboard.writeText(txt);
+    $("reply-copy-btn").textContent = "Copied!";
+    setTimeout(() => { $("reply-copy-btn").textContent = "Copy"; }, 1200);
+  } catch {}
+});
+
+window.awaaz.onReply(({ text }) => {
+  if (!text) return;
+  $("reply-body").textContent = text;
+  $("reply-card").style.display = "block";
+});
+
+window.awaaz.onBarVisibility((visible) => {
+  $("floating-bar-toggle").checked = Boolean(visible);
+});
+
 window.awaaz.onRegionUpdated(renderRegionPill);
 window.awaaz.onDoctorReport((report) => {
   renderDoctorReport(report);

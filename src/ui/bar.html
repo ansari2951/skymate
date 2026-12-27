@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; media-src 'self' blob: mediastream:;" />
   <title>SkyMate Bar</title>
   <style>
     * { box-sizing: border-box; }
@@ -13,21 +14,21 @@
       overflow: hidden;
     }
     .bar {
-      margin: 8px;
-      height: 58px;
-      background: rgba(17, 17, 21, 0.96);
-      border: 1px solid #2e2e38;
-      border-radius: 16px;
-      padding: 0 14px;
+      margin: 10px 14px;
+      height: 54px;
+      background: rgba(19, 20, 24, 0.96);
+      border: 1px solid #303440;
+      border-radius: 999px;
+      padding: 0 12px 0 14px;
       display: flex;
       align-items: center;
-      gap: 12px;
-      box-shadow: 0 14px 36px rgba(0, 0, 0, 0.5);
+      gap: 10px;
+      box-shadow: 0 6px 18px rgba(0, 0, 0, 0.42);
       color: #f4f4f6;
     }
     .logo {
-      width: 24px;
-      height: 24px;
+      width: 22px;
+      height: 22px;
       flex-shrink: 0;
       cursor: pointer;
     }
@@ -35,7 +36,7 @@
       display: flex;
       align-items: center;
       gap: 3px;
-      height: 24px;
+      height: 22px;
       flex-shrink: 0;
     }
     .wave span {
@@ -45,13 +46,11 @@
       height: 8px;
       transition: height 0.15s;
     }
-    .wave span:nth-child(2) { height: 15px; }
-    .wave span:nth-child(3) { height: 22px; }
-    .wave span:nth-child(4) { height: 13px; }
+    .wave span:nth-child(2) { height: 14px; }
+    .wave span:nth-child(3) { height: 20px; }
+    .wave span:nth-child(4) { height: 12px; }
     .wave span:nth-child(5) { height: 7px; }
-    .wave.active span {
-      animation: w 0.85s ease-in-out infinite;
-    }
+    .wave.active span { animation: w 0.8s ease-in-out infinite; }
     .wave.active span:nth-child(2) { animation-delay: 0.12s; }
     .wave.active span:nth-child(3) { animation-delay: 0.24s; }
     .wave.active span:nth-child(4) { animation-delay: 0.36s; }
@@ -64,12 +63,27 @@
       background: transparent;
       border: none;
       color: #f4f4f6;
-      font-size: 15px;
+      font-size: 14.5px;
       font-weight: 600;
       outline: none;
       min-width: 120px;
     }
-    input::placeholder { color: #7e7e8f; font-weight: 500; }
+    input::placeholder { color: #9a9faf; font-weight: 500; }
+    .bar-btn {
+      width: 30px;
+      height: 30px;
+      border-radius: 50%;
+      border: none;
+      background: transparent;
+      color: #a6abb8;
+      display: grid;
+      place-items: center;
+      cursor: pointer;
+      flex-shrink: 0;
+      font-size: 16px;
+    }
+    .bar-btn:hover { background: rgba(255, 255, 255, 0.08); color: #fff; }
+    .bar-btn.listening { background: rgba(82, 199, 164, 0.2); color: #52c7a4; }
     .dots {
       display: flex;
       align-items: center;
@@ -77,23 +91,13 @@
       flex-shrink: 0;
     }
     .dots span {
-      width: 8px;
+      width: 7px;
       height: 4px;
       border-radius: 999px;
       background: #2f333e;
       transition: background 0.2s, width 0.2s;
     }
-    .dots span.active { background: #52c7a4; width: 12px; }
-    .close {
-      background: transparent;
-      border: none;
-      color: #7c7c8c;
-      font-size: 18px;
-      line-height: 1;
-      cursor: pointer;
-      padding: 2px 4px;
-    }
-    .close:hover { color: #fff; }
+    .dots span.active { background: #52c7a4; width: 11px; }
   </style>
 </head>
 <body>
@@ -115,11 +119,15 @@
     <input id="input" type="text" placeholder="Hey SkyMate, Chrome kholo..." />
 
     <div class="dots" id="dots">
-      <span class="active"></span><span></span><span></span><span></span><span></span><span></span>
+      <span class="active"></span><span></span><span></span><span></span><span></span>
     </div>
 
-    <button class="close" id="close" title="Hide (Esc)">×</button>
+    <button class="bar-btn" id="bar-mic" title="Voice input (Roman Urdu / English)">
+      <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
+    </button>
+    <button class="bar-btn" id="close" title="Hide (Esc)">×</button>
   </div>
+  <script src="mic-recorder.js"></script>
   <script src="bar.js"></script>
 </body>
 </html>

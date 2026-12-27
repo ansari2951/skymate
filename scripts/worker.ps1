@@ -88,6 +88,24 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
                 (New-Object -ComObject Shell.Application).ToggleDesktop()
                 Reply $id $true "ok"
             }
+            "waitwin" {
+                $target = [string]$req.target
+                $maxMs = if ($req.timeoutMs) { [int]$req.timeoutMs } else { 3500 }
+                $sw = [System.Diagnostics.Stopwatch]::StartNew()
+                $found = $null
+                while ($sw.ElapsedMilliseconds -lt $maxMs) {
+                    $found = Find-AppWindow $target
+                    if ($found) { break }
+                    Start-Sleep -Milliseconds 120
+                }
+                if ($found) {
+                    [SkyWin32]::ShowWindow($found.MainWindowHandle, 9) | Out-Null
+                    [SkyWin32]::SetForegroundWindow($found.MainWindowHandle) | Out-Null
+                    Reply $id $true $found.ProcessName
+                } else {
+                    Reply $id $false "" "Window timeout: $target"
+                }
+            }
             "arrange" {
                 $wa = [System.Windows.Forms.Screen]::PrimaryScreen.WorkingArea
                 $half = [int]($wa.Width / 2)
