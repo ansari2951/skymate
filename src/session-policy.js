@@ -26,6 +26,11 @@ const safeInGuideMode = new Set([
   "select_region",
   "clear_region",
   "run_doctor",
+  "list_memory",
+  "remember_fact",
+  "forget_fact",
+  "clear_memory",
+  "teach_alias",
 ]);
 
 function createRevisionGuard() {

@@ -3,9 +3,10 @@ const assert = require("node:assert/strict");
 
 const { parseCommand } = require("../src/commands");
 const { romanize } = require("../src/hinglish");
-const { classifyRisk, needsApproval, validateAiAction } = require("../src/guard");
+const { classifyRisk, needsApproval, validateAiAction, validateRouterStep } = require("../src/guard");
 const { extractJson } = require("../src/ai");
 const { createContextMemory } = require("../src/context-memory");
+const { createBrainMemory } = require("../src/brain-memory");
 const { compareVersions, checkForUpdates } = require("../src/updates");
 const { createDoubleSpaceDetector } = require("../src/double-space");
 const { buildGeminiLiveUrl, buildSetupPayload, buildAudioChunkPayload } = require("../src/realtime");
@@ -14,8 +15,8 @@ const { getPlatformController } = require("../src/platforms");
 const { findBestControl } = require("../src/accessibility");
 const { extractTextFromImage } = require("../src/ocr");
 const { createTaskPlan } = require("../src/task-plan");
-const { createLoopGuard, redactSensitive } = require("../src/evidence");
-const { understandIntent } = require("../src/brain");
+const { createLoopGuard, redactSensitive, frameFingerprint, didFrameChange } = require("../src/evidence");
+const { understandIntent, safeEvalMath, tryMathOrConversion, isConversationalFollowUp } = require("../src/brain");
 const { parseReminder, createReminderManager } = require("../src/reminders");
 const {
   createRevisionGuard,
@@ -417,4 +418,76 @@ test("brain v2.0 eliminates false screenshot/folder/chat traps", () => {
   // Explicit folder requests still work cleanly
   assert.equal(understandIntent("Music folder kholo")[0].folder, "music");
   assert.equal(understandIntent("Downloads kholo")[0].folder, "downloads");
+});
+
+test("brain v3.0 persistent memory, teachable aliases, math, follow-ups, and router guard", () => {
+  const fs = require("node:fs");
+  const os = require("node:os");
+  const path = require("node:path");
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), "skymate-mem-"));
+  try {
+    const m1 = createBrainMemory(tmpDir);
+    assert.equal(m1.rememberFact("mera naam Faizan hai").key, "user_name");
+    assert.equal(m1.rememberFact("API key sk-abcdefghijklmnop1234").text.includes("[REDACTED_KEY]"), true);
+    m1.teachAlias("work mode", "Chrome aur Notepad side by side laga do");
+    m1.record({ command: "Python kya hai?", reply: "Python ek easy programming language hai.", site: "youtube", app: "chrome" });
+
+    // Reload from disk to prove persistence across restarts
+    const m2 = createBrainMemory(tmpDir);
+    assert.equal(m2.factCount, 2);
+    assert.equal(m2.aliasCount, 1);
+    assert.equal(m2.resolveFollowUp("work mode"), "Chrome aur Notepad side by side laga do");
+    assert.equal(m2.resolveFollowUp("usme lofi search karo"), "youtube pe lofi search karo");
+    assert.equal(m2.resolveFollowUp("isko close karo"), "chrome band karo");
+    assert.equal(m2.chatTurnsForAi(4).length, 2);
+    assert.match(m2.formatMemoryReply(), /Faizan/);
+    assert.equal(m2.forgetFact("Faizan").removed, 1);
+    m2.clear("all");
+    assert.equal(m2.factCount, 0);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+
+  // Safe offline math & conversions (no eval)
+  assert.equal(safeEvalMath("25*14"), 350);
+  assert.equal(safeEvalMath("(10+5)*2"), 30);
+  assert.equal(safeEvalMath("10/0"), null);
+  assert.equal(tryMathOrConversion("500 ka 18% kitna hai"), "500 ka 18% = 90");
+  assert.equal(tryMathOrConversion("10 gb to mb"), "10 gb = 10240 mb");
+  assert.equal(tryMathOrConversion("0 c to f"), "0 c = 32 f");
+
+  // Brain v3.0 intents
+  assert.equal(understandIntent("jab main study start boloon to YouTube pe lofi search karo")[0].type, "teach_alias");
+  assert.equal(understandIntent("yaad rakho mujhe dark mode pasand hai")[0].type, "remember_fact");
+  assert.equal(understandIntent("mera naam Faizan hai")[0].type, "remember_fact");
+  assert.equal(understandIntent("kya yaad hai")[0].type, "list_memory");
+  assert.equal(understandIntent("bhool jao dark mode")[0].type, "forget_fact");
+  assert.equal(understandIntent("memory clear karo")[0].type, "clear_memory");
+  assert.equal(understandIntent("dobara karo")[0].type, "repeat_last");
+  assert.equal(understandIntent("dobara bolo")[0].kind, "reply");
+  assert.equal(understandIntent("refresh karo")[0].keys, "{F5}");
+  assert.equal(understandIntent("25 * 14 kitna hota hai")[0].reply, "25*14 = 350");
+
+  // Multi-turn follow-up detection
+  assert.equal(isConversationalFollowUp("ek example do", "Python loop repeat karta hai"), true);
+  assert.equal(isConversationalFollowUp("Chrome kholo", "Python loop repeat karta hai"), false);
+
+  // Router step validation & risk classification
+  assert.equal(validateRouterStep({ type: "open_url", url: "https://github.com" }).valid, true);
+  assert.equal(validateRouterStep({ type: "open_url", url: "javascript:alert(1)" }).valid, false);
+  assert.equal(validateRouterStep({ type: "open_folder", folder: "system32" }).valid, false);
+  assert.equal(validateRouterStep({ type: "click_number", number: 99 }).valid, false);
+  assert.equal(validateRouterStep({ type: "eval", code: "x" }).valid, false);
+  assert.equal(classifyRisk({ type: "lock_screen" }), "run");
+
+  // Guide-only mode allows read/memory ops but blocks OS actions
+  assert.equal(isActionAllowedInGuideMode({ type: "list_memory" }), true);
+  assert.equal(isActionAllowedInGuideMode({ type: "lock_screen" }), false);
+
+  // Visual change verification fingerprint
+  const fp1 = frameFingerprint("A".repeat(400));
+  const fp2 = frameFingerprint("A".repeat(400));
+  const fp3 = frameFingerprint("B".repeat(400));
+  assert.equal(didFrameChange(fp1, fp2), false);
+  assert.equal(didFrameChange(fp1, fp3), true);
 });

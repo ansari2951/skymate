@@ -4,7 +4,7 @@
 
 <br /><br />
 
-[![Release](https://img.shields.io/badge/release-v2.0.0-52c7a4?style=flat-square)](releases/v2.0.0.md)
+[![Release](https://img.shields.io/badge/release-v3.0.0-52c7a4?style=flat-square)](releases/v3.0.0.md)
 [![OS](https://img.shields.io/badge/OS-Windows%20%7C%20macOS%20%7C%20Linux-2563eb?style=flat-square)](#download--releases)
 [![Electron](https://img.shields.io/badge/Electron-35-47848F?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![LinkedIn](https://img.shields.io/badge/Connect-LinkedIn-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/faizan-seo-outreach/)
@@ -14,9 +14,10 @@
 
 ---
 
-## What you can do in v2.0.0
+## What you can do in v3.0.0
 
-- **Studio Voice + Gemini Smart Router (NEW in v2.0.0)** — 16kHz auto-gain WAV mic recorder (picks louder stereo channel, live mic level, microphone selector under **Voice → Audio Input**), `"Hey SkyMate"` auto-record trigger, and `gemini-3.5-flash-lite` intent router for messy Roman Urdu / Hinglish / English commands + accurate screen-vision detection.
+- **Advanced Brain v3.0 (NEW in v3.0.0)** — Persistent long-term memory (`"yaad rakho ..."`, `"mera naam ... hai"`, `"kya yaad hai"`, `"bhool jao ..."`), teachable custom voice shortcuts (`"jab main work mode boloon to Chrome aur Notepad side by side laga do"`), safe offline math & unit conversions (`"500 ka 18%"`, `"10 km to miles"`), multi-turn follow-up chat (`"ek example do"`, `"short mein batao"`), context-aware Gemini Smart Router (`thought`/`intent`/`confidence` + strict validation + risk approvals), and **UI-Automation-grounded Vision with post-action visual self-verification**.
+- **Studio Voice + Gemini Smart Router (v2.0.0)** — 16kHz auto-gain WAV mic recorder (picks louder stereo channel, live mic level, microphone selector under **Voice → Audio Input**), `"Hey SkyMate"` auto-record trigger, and `gemini-3.5-flash-lite` intent router for messy Roman Urdu / Hinglish / English commands + accurate screen-vision detection.
 
 - **Browse & Search** — *“YouTube kholo.”* → *“YouTube pe lofi music search karo.”* → *“Neeche scroll karo.”*
 - **Take Notes** — *“Notepad kholo aur likho Meeting at 10.”* / *“likh dein Assalam o Alaikum.”*

@@ -20,18 +20,18 @@ const os = require("node:os");
 const path = require("node:path");
 const { spawn } = require("node:child_process");
 
-const { understandIntent } = require("./brain");
-const { needsApproval, validateAiAction } = require("./guard");
+const { understandIntent, isConversationalFollowUp } = require("./brain");
+const { needsApproval, validateAiAction, validateRouterStep } = require("./guard");
 const { createConfigStore } = require("./config");
-const { planNextAction, testConnection, askChat, transcribeAudioWithGemini, routeCommandWithAi } = require("./ai");
-const { createContextMemory } = require("./context-memory");
+const { planNextAction, testConnection, askChat, transcribeAudioWithGemini, routeCommandDetailed } = require("./ai");
+const { createBrainMemory } = require("./brain-memory");
 const { createReminderManager } = require("./reminders");
 const { checkForUpdates } = require("./updates");
 const { createRealtimeSession } = require("./realtime");
 const { listPublicProviders, getProvider } = require("./providers");
 const { getPlatformController } = require("./platforms");
 const { listControls, findBestControl } = require("./accessibility");
-const { createLoopGuard, redactSensitive } = require("./evidence");
+const { createLoopGuard, redactSensitive, frameFingerprint, didFrameChange } = require("./evidence");
 const { createTaskPlan } = require("./task-plan");
 const {
   createRevisionGuard,
@@ -63,7 +63,7 @@ let speakProc = null;
 let liveSession = null;
 let currentTaskAbort = null;
 let isRunning = false;
-const memory = createContextMemory();
+let memory = createBrainMemory("");
 const revisionGuard = createRevisionGuard();
 const activityLog = [];
 const reminders = createReminderManager({
@@ -513,6 +513,7 @@ async function executeAction(action) {
       return `Typed "${action.text.slice(0, 40)}"`;
     case "press":
     case "hotkey":
+    case "press":
       await win.sendKeys(action.keys);
       return `Pressed ${action.keys}`;
     case "show_desktop":
@@ -591,17 +592,42 @@ async function executeAction(action) {
       speakReply(text);
       return `Clipboard: ${text.slice(0, 180)}`;
     }
+    case "remember_fact": {
+      const saved = memory.rememberFact(action.fact, action.key);
+      return saved ? `Yaad rakh liya: ${saved.text}` : "Kuch valid baat batayein jo yaad rakhni hai.";
+    }
+    case "forget_fact": {
+      const res = memory.forgetFact(action.query);
+      return res.removed > 0
+        ? `Memory se ${res.removed} item hata diya.`
+        : `Memory mein "${action.query}" se milta-julta kuch nahi mila.`;
+    }
+    case "list_memory":
+      return memory.formatMemoryReply();
+    case "clear_memory":
+      memory.clear("all");
+      return "Saari long-term memory clear kar di gayi hai.";
+    case "teach_alias": {
+      const saved = memory.teachAlias(action.phrase, action.command);
+      return saved
+        ? `Naya shortcut sikh liya: "${saved.phrase}" -> "${saved.command}"`
+        : "Shortcut save nahi ho saka — sahi phrase aur command batayein.";
+    }
     case "clipboard_ai": {
       const text = clipboard.readText().trim();
       if (!text) return "Clipboard khaali hai. Pehle koi text copy karo!";
       const cfg = configStore.getPublic();
       const apiKey = configStore.getApiKey(cfg.provider);
+      const snap = memory.buildContextSnapshot();
       const ans = await askChat({
         provider: cfg.provider,
         apiKey,
         model: cfg.models[cfg.provider],
         customBaseUrl: cfg.customBaseUrl,
         prompt: `${action.prompt}\n\nClipboard text:\n${text.slice(0, 4000)}`,
+        history: snap.chatTurns,
+        memoryFacts: snap.facts,
+        localTime: snap.localTime,
         language: cfg.language,
       });
       return ans;
@@ -609,12 +635,16 @@ async function executeAction(action) {
     case "ai_chat": {
       const cfg = configStore.getPublic();
       const apiKey = configStore.getApiKey(cfg.provider);
+      const snap = memory.buildContextSnapshot();
       const ans = await askChat({
         provider: cfg.provider,
         apiKey,
         model: cfg.models[cfg.provider],
         customBaseUrl: cfg.customBaseUrl,
         prompt: action.prompt,
+        history: snap.chatTurns,
+        memoryFacts: snap.facts,
+        localTime: snap.localTime,
         language: cfg.language,
       });
       return ans;
@@ -711,7 +741,7 @@ async function runCommand(rawInput) {
 
   try {
     // 0. Resolve natural follow-ups from conversation memory ("usme lofi search karo", "isko left side laga do")
-    const resolvedInput = memory.resolveFollowUp(input);
+    let resolvedInput = memory.resolveFollowUp(input);
     if (resolvedInput !== input) {
       addLog("system", `Context: "${resolvedInput}"`);
     }
@@ -729,30 +759,86 @@ async function runCommand(rawInput) {
       addLog("system", `Workflow "${wfMatch.workflow.name}" (${wfMatch.expandedSteps.length} steps)`);
     }
 
-    // 1b. If offline Brain didn't match, run Gemini Smart Intent Router BEFORE taking a screenshot!
-    // Handles ANY natural Roman Urdu / Hinglish / Urdu / Hindi / English command in ~500ms!
+    // 0c. Handle repeat_last cleanly without recursion
+    if (localActions?.length === 1 && localActions[0].type === "repeat_last") {
+      if (localActions[0].kind === "reply") {
+        localActions = [{
+          type: "done",
+          reply: memory.lastReply || "Abhi tak koi pichla jawab nahi hai.",
+          label: memory.lastReply || "Abhi tak koi pichla jawab nahi hai.",
+        }];
+      } else if (memory.lastCommand) {
+        addLog("system", `Repeating: "${memory.lastCommand}"`);
+        resolvedInput = memory.lastCommand;
+        localActions = understandIntent(memory.lastCommand) || [];
+      } else {
+        localActions = [{ type: "done", reply: "Abhi koi pichli command save nahi hai." }];
+      }
+    }
+
+    // 0d. Instant multi-turn follow-up chat ("ek example do", "short mein batao", "translate karo")
+    if ((!localActions || localActions.length === 0) && isConversationalFollowUp(resolvedInput, memory.lastReply)) {
+      localActions = [{ type: "ai_chat", prompt: resolvedInput, label: "Pichli baat ke hisaab se jawab taiyar kar raha hoon..." }];
+    }
+
+    // 1b. If offline Brain didn't match, run context-aware Gemini Smart Router v3.0 BEFORE taking a screenshot!
     if (!localActions || localActions.length === 0) {
       const cfg = configStore.getPublic();
       const providerInfo = getProvider(cfg.provider);
       const apiKey = configStore.getApiKey(cfg.provider);
       if (!providerInfo.requiresKey || apiKey) {
-        setStatus("working", "Samajh raha hoon...");
+        setStatus("working", "Brain soch raha hoon...");
         try {
-          const routed = await routeCommandWithAi({
+          const snap = memory.buildContextSnapshot();
+          let activeWindow = "";
+          if (process.platform === "win32" && typeof win.getActiveWindowTitle === "function") {
+            try { activeWindow = await win.getActiveWindowTitle(); } catch {}
+          }
+          const clipText = (() => { try { return clipboard.readText().trim(); } catch { return ""; } })();
+          const planRes = await routeCommandDetailed({
             provider: cfg.provider,
             apiKey,
             model: cfg.models[cfg.provider],
             customBaseUrl: cfg.customBaseUrl,
             command: resolvedInput,
-            history: memory.summaryForAi(4),
+            history: snap.recentHistory,
+            memoryFacts: snap.facts,
+            aliases: snap.aliases,
+            workflows: savedWorkflows,
+            activeWindow,
+            clipboardInfo: { hasText: Boolean(clipText), length: clipText.length },
+            localTime: snap.localTime,
+            lastReply: snap.lastReply,
             language: cfg.language,
             signal,
           });
           if (signal.aborted || !revisionGuard.isCurrent(myRevision)) {
             return { ok: false, message: "Cancelled" };
           }
-          if (Array.isArray(routed) && routed.length > 0 && !routed.some((s) => s.type === "need_screen")) {
-            localActions = routed;
+          if (planRes.thought) {
+            addLog("system", `Brain (${planRes.intent}): ${planRes.thought}`);
+          }
+          const rawSteps = Array.isArray(planRes.steps) ? planRes.steps : [];
+          if (rawSteps.length > 0 && !rawSteps.some((s) => s.type === "need_screen")) {
+            const expanded = [];
+            for (const step of rawSteps) {
+              const v = validateRouterStep(step);
+              if (!v.valid) {
+                addLog("system", `Router step blocked: ${v.error}`);
+                continue;
+              }
+              if (step.type === "run_workflow" && step.workflowId) {
+                const wfCmd = `workflow ${step.workflowId}${step.args ? ` ${step.args}` : ""}`;
+                const inv = parseWorkflowInvocation(wfCmd, savedWorkflows);
+                if (inv?.found) {
+                  const wfSteps = inv.expandedSteps.flatMap((t) => understandIntent(t) || []);
+                  expanded.push(...wfSteps);
+                }
+              } else {
+                expanded.push(step);
+              }
+            }
+            if (expanded.length > 0) localActions = expanded;
           }
         } catch (routeErr) {
           if (routeErr.name === "AbortError") return { ok: false, message: "Cancelled" };
@@ -767,6 +853,7 @@ async function runCommand(rawInput) {
       const plan = createTaskPlan(input, localActions.map((a) => a.label || a.type));
       let lastApp = null;
       let lastSite = null;
+      let lastReplyText = "";
       for (let i = 0; i < total; i++) {
         const action = localActions[i];
         if (signal.aborted || !revisionGuard.isCurrent(myRevision)) {
@@ -780,6 +867,20 @@ async function runCommand(rawInput) {
           setStatus("done", blocked);
           speakReply(blocked);
           break;
+        }
+        // Enforce safety approvals even on AI-routed steps (lock_screen, terminal, send/delete/pay/run)
+        const stepApproval = needsApproval(action, sessionCfg.approvalMode);
+        if (stepApproval.ask && ["lock_screen", "open_app", "hotkey", "press", "type_text", "open_url"].includes(action.type) && (action.risk || ["lock_screen"].includes(action.type) || /^(cmd|powershell|wt)$/i.test(action.app || "") || sessionCfg.approvalMode === "all")) {
+          setStatus("waiting", `Approval chahiye: ${stepApproval.risk}`);
+          const allowed = await askUserApproval(action, stepApproval.risk);
+          if (!allowed || signal.aborted || !revisionGuard.isCurrent(myRevision)) {
+            plan.mark(i, "skipped");
+            if (revisionGuard.isCurrent(myRevision)) {
+              addLog("system", "Action cancel kar diya gaya.");
+              setStatus("idle", "Cancelled");
+            }
+            break;
+          }
         }
         plan.mark(i, "running");
         emit("task-plan", plan.snapshot());
@@ -795,11 +896,12 @@ async function runCommand(rawInput) {
         if (action.type === "open_url" && /google\.com/i.test(action.url)) lastSite = "google";
         if (action.type === "arrange_window" && action.target) lastApp = action.target;
         const msgText =
-          ["battery_status", "wifi_status", "clipboard_read", "clipboard_ai", "ai_chat", "latest_screenshot", "run_doctor"].includes(action.type)
+          ["battery_status", "wifi_status", "clipboard_read", "clipboard_ai", "ai_chat", "latest_screenshot", "run_doctor", "remember_fact", "forget_fact", "list_memory", "clear_memory", "teach_alias", "done"].includes(action.type)
             ? result
             : action.label || result;
-        addLog(["clipboard_ai", "ai_chat"].includes(action.type) ? "assistant" : "action", msgText);
-        if (["battery_status", "wifi_status", "clipboard_read", "clipboard_ai", "ai_chat", "done"].includes(action.type)) {
+        lastReplyText = msgText || lastReplyText;
+        addLog(["clipboard_ai", "ai_chat", "list_memory", "done"].includes(action.type) ? "assistant" : "action", msgText);
+        if (["battery_status", "wifi_status", "clipboard_read", "clipboard_ai", "ai_chat", "list_memory", "remember_fact", "teach_alias", "done"].includes(action.type)) {
           emit("reply", { text: msgText, kind: action.type });
         }
         setStatus("done", action.type === "run_doctor" ? "System Doctor complete (Activity dekhein)" : msgText, { step: i + 1, totalSteps: total });
@@ -819,7 +921,7 @@ async function runCommand(rawInput) {
       if (revisionGuard.isCurrent(myRevision)) {
         memory.record({
           command: redactSensitive(input),
-          reply: redactSensitive(localActions[localActions.length - 1]?.label || "Done"),
+          reply: redactSensitive(lastReplyText || localActions[localActions.length - 1]?.label || "Done"),
           app: lastApp,
           site: lastSite,
         });
@@ -830,7 +932,7 @@ async function runCommand(rawInput) {
       return { ok: true, mode: "local" };
     }
 
-    // 2. Fall back to AI Vision Agent loop
+    // 2. Fall back to Grounded & Self-Verifying AI Vision Agent loop
     const cfg = configStore.getPublic();
     const providerInfo = getProvider(cfg.provider);
     const apiKey = configStore.getApiKey(cfg.provider);
@@ -844,17 +946,22 @@ async function runCommand(rawInput) {
       return { ok: false, message: msg };
     }
 
-    const history = memory.summaryForAi(4);
+    const snap = memory.buildContextSnapshot();
+    const history = [...snap.recentHistory];
     const maxSteps = 10;
     const loopGuard = createLoopGuard({ maxRepeats: 2 });
     let lastCursor = null;
+    let prevShotFp = "";
+    let prevTitle = "";
+    let prevActionDesc = "";
 
     for (let step = 1; step <= maxSteps; step++) {
       if (signal.aborted || !revisionGuard.isCurrent(myRevision)) break;
 
       // App Exclusions: never capture or send screenshots of sensitive apps
+      let fgTitle = "";
       if (process.platform === "win32" && typeof win.getActiveWindowTitle === "function") {
-        const fgTitle = await win.getActiveWindowTitle();
+        fgTitle = await win.getActiveWindowTitle();
         const blockedApp = isExcludedWindow(fgTitle, cfg.excludedApps);
         if (blockedApp) {
           const msg = `Blocked · Sensitive app excluded: "${blockedApp}" (screenshot upload rok diya).`;
@@ -887,6 +994,31 @@ async function runCommand(rawInput) {
       const shot = await captureScreen();
       if (signal.aborted || !revisionGuard.isCurrent(myRevision)) break;
 
+      // Zero-extra-latency post-action visual verification comparing current frame vs previous frame!
+      const curShotFp = frameFingerprint(shot.jpegBase64);
+      let lastVerification = "";
+      if (prevActionDesc) {
+        const changed = didFrameChange(prevShotFp, curShotFp);
+        const titleChanged = Boolean(fgTitle && prevTitle && fgTitle !== prevTitle);
+        if (changed || titleChanged) {
+          lastVerification = `Previous action "${prevActionDesc}" SUCCEEDED (screenChanged=${changed}, window="${prevTitle || "?"}" -> "${fgTitle || "?"}").`;
+        } else {
+          lastVerification = `WARNING: Previous action "${prevActionDesc}" produced NO visible screen or title change! Do NOT repeat the exact same click; pick another control, scroll, or hotkey.`;
+          addLog("system", `Verify: "${prevActionDesc}" se screen change nahi hua — AI strategy badal raha hai.`);
+        }
+      }
+
+      // Ground Vision with live UI Automation controls (buttons, links, menus, inputs, tabs)
+      let uiControls = [];
+      if (process.platform === "win32") {
+        try {
+          uiControls = await listControls("", 2500);
+        } catch {
+          uiControls = [];
+        }
+      }
+      if (signal.aborted || !revisionGuard.isCurrent(myRevision)) break;
+
       const action = await planNextAction({
         provider: cfg.provider,
         apiKey,
@@ -897,6 +1029,11 @@ async function runCommand(rawInput) {
         imageBase64: shot.jpegBase64,
         screenWidth: shot.width,
         screenHeight: shot.height,
+        activeWindow: fgTitle,
+        uiControls,
+        lastVerification,
+        memoryFacts: snap.facts,
+        localTime: snap.localTime,
         language: cfg.language,
         signal,
       });
@@ -905,6 +1042,9 @@ async function runCommand(rawInput) {
 
       const check = validateAiAction(action);
       if (!check.valid) throw new Error(check.error);
+      if (action.thought) {
+        addLog("system", `Vision thought: ${action.thought}`);
+      }
 
       if (action.type === "done") {
         const reply = action.reply || "Kaam ho gaya!";
@@ -930,15 +1070,18 @@ async function runCommand(rawInput) {
         action.y = mapped.y;
       }
 
-      // Smart UI-Automation snapping: if AI named a button/control, verify its exact center on Windows.
+      // Smart UI-Automation snapping using already-fetched controls (fallback lookup if needed)
       if (
         process.platform === "win32" &&
         ["click", "double_click", "right_click"].includes(action.type) &&
         action.target
       ) {
         try {
-          const controls = await listControls(action.target);
-          const hit = findBestControl(controls, action.target);
+          let hit = findBestControl(uiControls, action.target);
+          if (!hit) {
+            const queried = await listControls(action.target, 2500);
+            hit = findBestControl(queried, action.target);
+          }
           if (hit) {
             action.x = hit.x;
             action.y = hit.y;
@@ -979,6 +1122,9 @@ async function runCommand(rawInput) {
       if (process.platform === "win32") {
         try { lastCursor = await win.getCursorPos(); } catch {}
       }
+      prevShotFp = curShotFp;
+      prevTitle = fgTitle;
+      prevActionDesc = `${action.type}${action.target ? ` "${action.target}"` : ""}`;
       const summary = action.reply || resText;
       history.push(`${action.type} -> ${summary}`);
       addLog("action", summary);
@@ -1159,6 +1305,7 @@ app.whenReady().then(() => {
   });
 
   configStore = createConfigStore(app.getPath("userData"), safeStorage);
+  memory = createBrainMemory(app.getPath("userData"));
   win.warmup?.().catch(() => {});
   createTray();
   createDashboard();

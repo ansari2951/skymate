@@ -36,4 +36,35 @@ function redactSensitive(text) {
     .replace(/\b\d{13,19}\b/g, "[REDACTED_NUMBER]");
 }
 
-module.exports = { actionSignature, createLoopGuard, redactSensitive };
+// Fast zero-dependency frame fingerprint for visual change verification (samples ~120 evenly spaced chars).
+function frameFingerprint(base64Str) {
+  const s = String(base64Str || "");
+  if (!s.length) return "";
+  const step = Math.max(1, Math.floor(s.length / 120));
+  let fp = `${s.length}:`;
+  for (let i = 0; i < s.length; i += step) {
+    fp += s[i];
+  }
+  return fp;
+}
+
+function didFrameChange(fpA, fpB, minDiffRatio = 0.08) {
+  if (!fpA || !fpB) return true;
+  if (fpA === fpB) return false;
+  const lenA = fpA.split(":")[0];
+  const lenB = fpB.split(":")[0];
+  if (lenA !== lenB && Math.abs(Number(lenA) - Number(lenB)) / Math.max(1, Number(lenA)) > 0.03) {
+    return true;
+  }
+  const bodyA = fpA.slice(fpA.indexOf(":") + 1);
+  const bodyB = fpB.slice(fpB.indexOf(":") + 1);
+  const n = Math.min(bodyA.length, bodyB.length);
+  if (!n) return false;
+  let diff = 0;
+  for (let i = 0; i < n; i++) {
+    if (bodyA[i] !== bodyB[i]) diff++;
+  }
+  return diff / n >= minDiffRatio;
+}
+
+module.exports = { actionSignature, createLoopGuard, redactSensitive, frameFingerprint, didFrameChange };

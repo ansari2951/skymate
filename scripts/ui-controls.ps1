@@ -25,15 +25,17 @@ public static class WinFG {
     }
 
     $root = [System.Windows.Automation.AutomationElement]::FromHandle($hwnd)
-    $cond = New-Object System.Windows.Automation.OrCondition(
+    $cond = New-Object System.Windows.Automation.OrCondition(@(
         (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Button)),
         (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Hyperlink)),
-        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem))
-    )
+        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::MenuItem)),
+        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::Edit)),
+        (New-Object System.Windows.Automation.PropertyCondition([System.Windows.Automation.AutomationElement]::ControlTypeProperty, [System.Windows.Automation.ControlType]::TabItem))
+    ))
 
     $elements = $root.FindAll([System.Windows.Automation.TreeScope]::Descendants, $cond)
     $results = @()
-    $limit = 60
+    $limit = 45
 
     foreach ($el in $elements) {
         if ($results.Count -ge $limit) { break }

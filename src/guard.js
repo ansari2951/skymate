@@ -29,6 +29,9 @@ function classifyRisk(action) {
   if (action.type === "press" && /\+enter$/i.test(action.keys || "")) {
     return "send";
   }
+  if (action.type === "lock_screen") {
+    return "run";
+  }
   if (action.type === "open_app" && /^(cmd|powershell|wt)$/i.test(action.app || "")) {
     return "run";
   }
@@ -83,4 +86,81 @@ function validateAiAction(action) {
   return { valid: true };
 }
 
-module.exports = { classifyRisk, needsApproval, validateAiAction };
+const allowedRouterTypes = new Set([
+  "open_app",
+  "open_url",
+  "arrange_window",
+  "type_text",
+  "hotkey",
+  "press",
+  "scroll",
+  "show_desktop",
+  "screenshot",
+  "lock_screen",
+  "battery_status",
+  "wifi_status",
+  "open_folder",
+  "latest_screenshot",
+  "clipboard_read",
+  "clipboard_ai",
+  "ai_chat",
+  "show_numbers",
+  "hide_numbers",
+  "click_number",
+  "set_reminder",
+  "run_doctor",
+  "select_region",
+  "clear_region",
+  "remember_fact",
+  "forget_fact",
+  "list_memory",
+  "clear_memory",
+  "teach_alias",
+  "run_workflow",
+  "wait",
+  "done",
+  "need_screen",
+]);
+
+const allowedFolders = new Set(["downloads", "documents", "pictures", "music", "videos", "desktop"]);
+const allowedArrangeOps = new Set(["side_by_side", "left", "right", "minimize", "maximize", "restore", "close"]);
+
+function validateRouterStep(step) {
+  if (!step || typeof step !== "object" || !allowedRouterTypes.has(step.type)) {
+    return { valid: false, error: `Unsupported router step: ${step?.type}` };
+  }
+  if (step.type === "open_url") {
+    try {
+      const parsed = new URL(step.url);
+      if (!["http:", "https:"].includes(parsed.protocol)) {
+        return { valid: false, error: "Only http/https URLs are allowed." };
+      }
+    } catch {
+      return { valid: false, error: "Invalid URL." };
+    }
+  }
+  if (step.type === "open_folder" && !allowedFolders.has(String(step.folder || "").toLowerCase())) {
+    return { valid: false, error: `Invalid folder: ${step.folder}` };
+  }
+  if (step.type === "arrange_window" && !allowedArrangeOps.has(String(step.op || "").toLowerCase())) {
+    return { valid: false, error: `Invalid arrange op: ${step.op}` };
+  }
+  if (step.type === "click_number") {
+    const n = Number(step.number);
+    if (!Number.isInteger(n) || n < 1 || n > 16) {
+      return { valid: false, error: "Badge number must be 1-16." };
+    }
+  }
+  if (step.type === "set_reminder") {
+    const ms = Number(step.ms);
+    if (!Number.isFinite(ms) || ms < 1000 || ms > 24 * 60 * 60 * 1000) {
+      return { valid: false, error: "Reminder ms must be between 1s and 24h." };
+    }
+  }
+  if (step.type === "type_text" && typeof step.text !== "string") {
+    return { valid: false, error: "type_text requires text string." };
+  }
+  return { valid: true };
+}
+
+module.exports = { classifyRisk, needsApproval, validateAiAction, validateRouterStep };

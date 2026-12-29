@@ -1,7 +1,11 @@
-// SkyMate Offline Intent Brain (src/brain.js) — v2.0
-// Strictly avoids false-positive fuzzy matches (e.g. never maps "kholo" -> "photo" screenshot
-// or "search YouTube for lofi music" -> Music folder).
-// Anything complex or multi-step cleanly returns null so Gemini Smart Router handles it!
+// SkyMate Offline Intent Brain (src/brain.js) — v3.0
+// Zero-latency intelligence for Roman Urdu, Hinglish, Urdu, Hindi, and English:
+//  - Safe arithmetic evaluator (NO eval!) + unit conversions
+//  - Persistent memory intents ("yaad rakho", "mera naam ... hai", "bhool jao", "kya yaad hai")
+//  - Teachable custom aliases ("jab main X boloon to Y karo")
+//  - Browser/editor shortcuts, repeat last, conversational follow-up detection
+//  - Strict v2.0 anti-trap rules (never turns "kholo" -> screenshot or "lofi music" -> Music folder)
+// Anything complex or visual cleanly returns null so Gemini Smart Router v3.0 / Grounded Vision handles it.
 
 const { parseCommand } = require("./commands");
 const { parseReminder } = require("./reminders");
@@ -39,6 +43,7 @@ const reservedWords = new Set([
   "wahan", "par", "pe", "pr", "mein", "me", "aur", "and", "then", "phir",
   "for", "the", "this", "that", "from", "with", "about", "please", "plz",
   "yaar", "yar", "bhai", "bro", "zara", "thoda", "abhi", "jaldi",
+  "yaad", "rakho", "bhool", "jao", "boloon", "bolo", "dobara", "repeat",
 ]);
 
 function fuzzyMatch(word, candidates, maxDist = 2) {
@@ -57,6 +62,173 @@ function fuzzyMatch(word, candidates, maxDist = 2) {
     }
   }
   return best;
+}
+
+// Safe recursive-descent arithmetic evaluator (zero eval / zero Function).
+function safeEvalMath(expr) {
+  const tokens = String(expr || "").match(/\d+(?:\.\d+)?|[+\-*/()%]/g);
+  if (!tokens || !tokens.length) return null;
+  if (tokens.join("").replace(/\s+/g, "") !== String(expr || "").replace(/\s+/g, "")) return null;
+  let idx = 0;
+
+  function parseExpression() {
+    let val = parseTerm();
+    while (tokens[idx] === "+" || tokens[idx] === "-") {
+      const op = tokens[idx++];
+      const rhs = parseTerm();
+      if (val === null || rhs === null) return null;
+      val = op === "+" ? val + rhs : val - rhs;
+    }
+    return val;
+  }
+
+  function parseTerm() {
+    let val = parseFactor();
+    while (tokens[idx] === "*" || tokens[idx] === "/" || tokens[idx] === "%") {
+      const op = tokens[idx++];
+      const rhs = parseFactor();
+      if (val === null || rhs === null) return null;
+      if (op === "/") {
+        if (rhs === 0) return null;
+        val /= rhs;
+      } else if (op === "%") {
+        if (rhs === 0) return null;
+        val %= rhs;
+      } else {
+        val *= rhs;
+      }
+    }
+    return val;
+  }
+
+  function parseFactor() {
+    const tok = tokens[idx];
+    if (!tok) return null;
+    if (tok === "-") {
+      idx++;
+      const v = parseFactor();
+      return v === null ? null : -v;
+    }
+    if (tok === "+") {
+      idx++;
+      return parseFactor();
+    }
+    if (tok === "(") {
+      idx++;
+      const v = parseExpression();
+      if (tokens[idx] !== ")") return null;
+      idx++;
+      return v;
+    }
+    if (/^\d+(?:\.\d+)?$/.test(tok)) {
+      idx++;
+      return Number(tok);
+    }
+    return null;
+  }
+
+  const result = parseExpression();
+  if (idx !== tokens.length || !Number.isFinite(result)) return null;
+  return Number.isInteger(result) ? result : Math.round(result * 10000) / 10000;
+}
+
+function tryMathOrConversion(raw) {
+  const clean = String(raw || "")
+    .toLowerCase()
+    .replace(/[.!?।]+$/gu, "")
+    .replace(/\b(kitna hota hai|kitna hai|kitne hote hain|kitna|calculate|compute|what is|equals|batao|btao|yaar|bhai|zara|plz|please)\b/gi, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+
+  // Percentage: "500 ka 18%" or "18% of 500"
+  const pctUrdu = /^(\d+(?:\.\d+)?)\s*(?:ka|ke|ki)\s*(\d+(?:\.\d+)?)\s*(?:%|percent|feesad)$/.exec(clean);
+  if (pctUrdu) {
+    const base = Number(pctUrdu[1]);
+    const pct = Number(pctUrdu[2]);
+    const ans = Math.round(((base * pct) / 100) * 10000) / 10000;
+    return `${base} ka ${pct}% = ${ans}`;
+  }
+  const pctEn = /^(\d+(?:\.\d+)?)\s*(?:%|percent)\s+of\s+(\d+(?:\.\d+)?)$/.exec(clean);
+  if (pctEn) {
+    const pct = Number(pctEn[1]);
+    const base = Number(pctEn[2]);
+    const ans = Math.round(((base * pct) / 100) * 10000) / 10000;
+    return `${pct}% of ${base} = ${ans}`;
+  }
+
+  // Unit conversions (longest unit names first so "m" never shadows "mb"/"min")
+  const unitGroup = "(?:kilometers?|km|miles?|mi|meters?|feet|foot|ft|cm|inches|inch|pounds?|lbs?|kg|grams?|celsius|fahrenheit|hours?|hrs?|minutes?|mins?|seconds?|secs?|tb|gb|mb|kb|m|g|c|f)";
+  const conv = new RegExp(`^(-?\\d+(?:\\.\\d+)?)\\s*(${unitGroup})\\s+(?:to|in|mein|me)\\s+(${unitGroup})$`).exec(clean);
+  if (conv) {
+    const v = Number(conv[1]);
+    const normUnit = (u) => {
+      if (/^(km|kilometers?)$/.test(u)) return "km";
+      if (/^(mi|miles?)$/.test(u)) return "mi";
+      if (/^(ft|feet|foot)$/.test(u)) return "ft";
+      if (/^(m|meters?)$/.test(u)) return "m";
+      if (u === "cm") return "cm";
+      if (/^inch(es)?$/.test(u)) return "in";
+      if (u === "kg") return "kg";
+      if (/^(lbs?|pounds?)$/.test(u)) return "lb";
+      if (/^(g|grams?)$/.test(u)) return "g";
+      if (/^(c|celsius)$/.test(u)) return "c";
+      if (/^(f|fahrenheit)$/.test(u)) return "f";
+      if (u === "tb") return "tb";
+      if (u === "gb") return "gb";
+      if (u === "mb") return "mb";
+      if (u === "kb") return "kb";
+      if (/^(hours?|hrs?)$/.test(u)) return "hr";
+      if (/^(minutes?|mins?)$/.test(u)) return "min";
+      if (/^(seconds?|secs?)$/.test(u)) return "sec";
+      return u;
+    };
+    const from = normUnit(conv[2]);
+    const to = normUnit(conv[3]);
+    const table = {
+      "km->mi": (x) => x * 0.621371,
+      "mi->km": (x) => x * 1.60934,
+      "km->m": (x) => x * 1000,
+      "m->km": (x) => x / 1000,
+      "m->ft": (x) => x * 3.28084,
+      "ft->m": (x) => x / 3.28084,
+      "in->cm": (x) => x * 2.54,
+      "cm->in": (x) => x / 2.54,
+      "kg->lb": (x) => x * 2.20462,
+      "lb->kg": (x) => x / 2.20462,
+      "kg->g": (x) => x * 1000,
+      "g->kg": (x) => x / 1000,
+      "c->f": (x) => (x * 9) / 5 + 32,
+      "f->c": (x) => ((x - 32) * 5) / 9,
+      "tb->gb": (x) => x * 1024,
+      "gb->tb": (x) => x / 1024,
+      "gb->mb": (x) => x * 1024,
+      "mb->gb": (x) => x / 1024,
+      "mb->kb": (x) => x * 1024,
+      "kb->mb": (x) => x / 1024,
+      "hr->min": (x) => x * 60,
+      "min->hr": (x) => x / 60,
+      "min->sec": (x) => x * 60,
+      "hr->sec": (x) => x * 3600,
+    };
+    const fn = table[`${from}->${to}`];
+    if (fn) {
+      const out = Math.round(fn(v) * 1000) / 1000;
+      return `${v} ${from} = ${out} ${to}`;
+    }
+  }
+
+  // Spoken arithmetic: "12 x 12", "100 divided by 4", "25 plus 15", "50 minus 8"
+  const expr = clean
+    .replace(/\b(multiplied by|times|guna|zarb|x)\b/g, "*")
+    .replace(/\b(divided by|taqseem)\b/g, "/")
+    .replace(/\b(plus|jama)\b/g, "+")
+    .replace(/\b(minus|tafreeq)\b/g, "-")
+    .replace(/\s+/g, "");
+  if (/[+\-*/%]/.test(expr) && /^[\d+\-*/().%]+$/.test(expr) && /\d/.test(expr)) {
+    const val = safeEvalMath(expr);
+    if (val !== null) return `${expr} = ${val}`;
+  }
+  return null;
 }
 
 const appAliases = [
@@ -84,15 +256,67 @@ const siteAliases = [
 const openWords = new Set(["khol", "kholo", "khole", "open", "opn", "launch", "start", "chala", "chalao", "lagao", "krdo", "karde", "dein"]);
 const stopWords = new Set(["yaar", "yar", "bhai", "bro", "plz", "please", "zara", "mera", "mere", "ko", "pe", "par", "mein", "me", "pr", "karo", "kr", "krdo", "kar", "do", "de", "dein", "lo", "le", "na", "ab", "phir", "fir", "ok", "hey", "hi", "skymate", "the", "a", "an"]);
 
+function isConversationalFollowUp(rawInput, lastReply = "") {
+  if (!lastReply) return false;
+  const lower = String(rawInput || "").toLowerCase().trim();
+  if (!lower || lower.split(/\s+/).length > 10) return false;
+  return /^(?:aur\s+detail|more\s+detail|detail\s+mein|thoda\s+aur|short\s+mein|chhota\s+karo|summarize|isko\s+short|isko\s+explain|samjhao|roman\s+urdu\s+mein|english\s+mein|urdu\s+mein|hindi\s+mein|translate|ek\s+example|example\s+do|give\s+an\s+example|why\??$|kyun\??$|kaise\??$|aur\s+batao|tell\s+me\s+more)/i.test(lower);
+}
+
 function understandIntent(rawInput) {
   const raw = String(rawInput || "").trim().replace(/[.!?।]+$/u, "").trim();
   if (!raw) return null;
 
   const lower = raw.toLowerCase().replace(/[.!?।,]+/gu, " ").replace(/\s+/g, " ").trim();
 
-  // If the user explicitly asks about what's ON THE SCREEN, NEVER hijack locally -> hand over to Vision!
+  // If the user explicitly asks about what's ON THE SCREEN, NEVER hijack locally -> hand over to Grounded Vision!
   if (/\b(on screen|on the screen|is screen|screen pe|screen par|screen pr|what is on|what's on|yeh error|ye error|is error|this error|yeh button|ye button|this page|is page|yeh window|ye window|look at|read this|kya dikh|kya likha|kahan hai)\b/i.test(lower)) {
     return null;
+  }
+
+  // 0. Teachable Custom Aliases ("jab main work mode boloon to Chrome aur Notepad side by side laga do")
+  const teachUrdu = /^(?:jab\s+main|agar\s+main)\s+["']?(.+?)["']?\s+(?:boloon|bolu|kahoon|kahu|likhoon|likhu)\s+(?:to|toh|phir)\s+(.+)$/i.exec(raw);
+  const teachEn = /^(?:when\s+i\s+say|whenever\s+i\s+say)\s+["']?(.+?)["']?\s*(?:,|then|do)\s+(.+)$/i.exec(raw);
+  const teach = teachUrdu || teachEn;
+  if (teach) {
+    const phrase = teach[1].trim();
+    const command = teach[2].trim().replace(/[.!?।]+$/u, "");
+    if (phrase && command) {
+      return [{ type: "teach_alias", phrase, command, label: `Shortcut yaad kar liya: "${phrase}" -> "${command}"` }];
+    }
+  }
+
+  // 0b. Long-Term Memory Intents ("yaad rakho ...", "mera naam Faizan hai", "kya yaad hai", "bhool jao ...")
+  if (/^(?:memory\s+clear(?:\s+karo)?|clear\s+memory|sab\s+bhool\s+jao|forget\s+everything)$/i.test(lower)) {
+    return [{ type: "clear_memory", label: "Brain memory clear kar di" }];
+  }
+  if (/^(?:kya\s+yaad\s+hai|memory\s+dikhao|show\s+memory|list\s+memory|what\s+do\s+you\s+remember|apni\s+memory\s+batao|mere\s+baare\s+mein\s+kya\s+pata\s+hai)$/i.test(lower)) {
+    return [{ type: "list_memory", label: "Memory check kar raha hoon" }];
+  }
+  const forgetMatch = /^(?:bhool\s+jao|forget(?:\s+about)?)\s+(?:ke\s+|that\s+)?(.+)$/i.exec(raw);
+  if (forgetMatch) {
+    return [{ type: "forget_fact", query: forgetMatch[1].trim(), label: `Memory se hata raha hoon: "${forgetMatch[1].trim()}"` }];
+  }
+  const rememberMatch = /^(?:yaad\s+rakho|remember(?:\s+that)?|note\s+kar\s+lo\s+ke)\s+(?:ke\s+|ki\s+|that\s+)?(.+)$/i.exec(raw);
+  if (rememberMatch) {
+    return [{ type: "remember_fact", fact: rememberMatch[1].trim(), label: "Yaad rakh liya!" }];
+  }
+  if (/^(?:mera\s+naam|my\s+name\s+is)\s+[a-zA-Z\u0600-\u06FF\u0900-\u097F][a-zA-Z\u0600-\u06FF\u0900-\u097F\s.'-]{1,35}(?:\s+hai)?$/i.test(raw)) {
+    return [{ type: "remember_fact", fact: raw, label: "Aapka naam yaad rakh liya!" }];
+  }
+
+  // 0c. Repeat Last Action / Reply
+  if (/^(?:dobara\s+karo|phir\s+se\s+karo|wahi\s+karo|wahi\s+dobara|repeat|repeat\s+last|do\s+that\s+again)$/i.test(lower)) {
+    return [{ type: "repeat_last", kind: "command", label: "Pichli command dobara chala raha hoon" }];
+  }
+  if (/^(?:dobara\s+bolo|phir\s+se\s+bolo|repeat\s+reply|say\s+that\s+again|kya\s+kaha)$/i.test(lower)) {
+    return [{ type: "repeat_last", kind: "reply", label: "Pichla jawab dobara suna raha hoon" }];
+  }
+
+  // 0d. Instant Offline Math & Unit Conversions
+  const mathAns = tryMathOrConversion(raw);
+  if (mathAns) {
+    return [{ type: "done", reply: mathAns, label: mathAns }];
   }
 
   // 1. First try the exact structured parser (supports chained commands, tiling, typing, exact Urdu/Hindi)
@@ -123,6 +347,25 @@ function understandIntent(rawInput) {
   }
   if (/\b(lock screen|screen lock|pc lock|lock pc|laptop lock|lock karo)\b/i.test(lower)) {
     return [{ type: "lock_screen", label: "Screen lock kar raha hoon" }];
+  }
+
+  // 1c-2. Fast Editor & Browser Keyboard Shortcuts
+  const shortcutMap = [
+    [/^(?:refresh|reload|page\s+refresh|page\s+reload)(?:\s+karo|\s+kar\s+do)?$/i, "{F5}", "Page refresh kar diya"],
+    [/^(?:select\s+all|sab\s+select(?:\s+karo)?)$/i, "^a", "Sab select kar liya"],
+    [/^(?:redo|redo\s+karo|wapas\s+laao)$/i, "^y", "Redo kar diya"],
+    [/^(?:cut|cut\s+karo)$/i, "^x", "Cut kar diya"],
+    [/^(?:find|page\s+pe\s+find|search\s+in\s+page)(?:\s+karo)?$/i, "^f", "Find box khol diya"],
+    [/^(?:print|print\s+karo)$/i, "^p", "Print dialog khol diya"],
+    [/^(?:zoom\s+in|bada\s+karo)$/i, "^{ADD}", "Zoom in kar diya"],
+    [/^(?:zoom\s+out|chhota\s+karo)$/i, "^{SUBTRACT}", "Zoom out kar diya"],
+    [/^(?:full\s*screen|fullscreen)(?:\s+karo)?$/i, "{F11}", "Fullscreen toggle kar diya"],
+    [/^(?:history\s+kholo|browser\s+history|history\s+dikhao)$/i, "^h", "Browser history khol di"],
+    [/^(?:back\s+jao|piche\s+jao|go\s+back)$/i, "%{LEFT}", "Piche ja raha hoon"],
+    [/^(?:forward\s+jao|aage\s+jao|go\s+forward)$/i, "%{RIGHT}", "Aage ja raha hoon"],
+  ];
+  for (const [re, keys, label] of shortcutMap) {
+    if (re.test(lower)) return [{ type: "hotkey", keys, label }];
   }
 
   // 1d. Quick Folders & Latest Screenshot (STRICT — never hijack YouTube/Google searches containing "music"/"videos"!)
@@ -170,7 +413,7 @@ function understandIntent(rawInput) {
   if (/^(?:help|madad|kya kar sakte ho)$/i.test(lower)) {
     return [{
       type: "done",
-      reply: "Main apps khol sakta hoon (Chrome, Notepad), YouTube/Google search, window side-by-side, screenshot, volume, reminders, clipboard, numbers overlay aur AI screen tasks kar sakta hoon!",
+      reply: "Main apps khol sakta hoon, YouTube/Google search, window tiling, math & unit conversion, reminders, clipboard, long-term memory ('yaad rakho...'), custom shortcuts ('jab main X boloon to Y karo'), multi-turn chat, aur AI Vision screen tasks kar sakta hoon!",
     }];
   }
 
@@ -272,8 +515,8 @@ function understandIntent(rawInput) {
     return [{ type: "ai_chat", prompt: raw, label: "Jawab taiyar kar raha hoon..." }];
   }
 
-  // Hand over to Gemini Smart Intent Router (and then AI Vision if need_screen)
+  // Hand over to Gemini Smart Intent Router v3.0 (and then Grounded Vision if need_screen)
   return null;
 }
 
-module.exports = { understandIntent, fuzzyMatch, levenshtein };
+module.exports = { understandIntent, fuzzyMatch, levenshtein, safeEvalMath, tryMathOrConversion, isConversationalFollowUp };

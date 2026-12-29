@@ -12,14 +12,14 @@ function findBestControl(controls, query) {
   return controls.find((c) => c.name?.toLowerCase().includes(q)) || null;
 }
 
-function listControls(query = "") {
+function listControls(query = "", timeoutMs = 8000) {
   if (process.platform !== "win32") return Promise.resolve([]);
   const scriptPath = path.join(__dirname, "..", "scripts", "ui-controls.ps1");
   return new Promise((resolve) => {
     execFile(
       "powershell.exe",
       ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath, "-Query", String(query || "")],
-      { windowsHide: true, timeout: 8000 },
+      { windowsHide: true, timeout: Math.max(800, Math.min(12000, Number(timeoutMs) || 8000)) },
       (err, stdout) => {
         if (err) return resolve([]);
         try {
