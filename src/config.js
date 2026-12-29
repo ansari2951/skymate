@@ -29,6 +29,7 @@ const defaults = {
   customWakePhrase: "Hey SkyMate",
   voiceRepliesEnabled: true,
   ttsRate: 1,
+  micDeviceId: "",
   doubleSpaceEnabled: false,
   onboarded: false,
   tasks: defaultTasks,
@@ -91,6 +92,7 @@ function createConfigStore(userDataDir, safeStorage) {
       customWakePhrase: String(cfg.customWakePhrase || "Hey SkyMate"),
       voiceRepliesEnabled: cfg.voiceRepliesEnabled !== false,
       ttsRate: Number.isFinite(Number(cfg.ttsRate)) ? Number(cfg.ttsRate) : 1,
+      micDeviceId: String(cfg.micDeviceId || ""),
       doubleSpaceEnabled: Boolean(cfg.doubleSpaceEnabled),
       onboarded: Boolean(cfg.onboarded),
       tasks: cfg.tasks || defaultTasks,
@@ -109,7 +111,11 @@ function createConfigStore(userDataDir, safeStorage) {
     if (!stored) return "";
     if (stored.startsWith("enc:")) {
       if (!safeStorage?.isEncryptionAvailable?.()) return "";
-      return safeStorage.decryptString(Buffer.from(stored.slice(4), "base64"));
+      try {
+        return safeStorage.decryptString(Buffer.from(stored.slice(4), "base64"));
+      } catch {
+        return "";
+      }
     }
     return stored;
   }
@@ -154,6 +160,7 @@ function createConfigStore(userDataDir, safeStorage) {
     if (input.ttsRate !== undefined && Number.isFinite(Number(input.ttsRate))) {
       cfg.ttsRate = Math.max(-5, Math.min(5, Math.round(Number(input.ttsRate))));
     }
+    if (typeof input.micDeviceId === "string") cfg.micDeviceId = input.micDeviceId.trim();
     if (typeof input.doubleSpaceEnabled === "boolean") cfg.doubleSpaceEnabled = input.doubleSpaceEnabled;
     if (typeof input.onboarded === "boolean") cfg.onboarded = input.onboarded;
 

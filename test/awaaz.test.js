@@ -398,3 +398,23 @@ test("MCP server handles initialize, tools/list, parse, act dry-run, and print-c
   assert.match(getPrintConfig("codex"), /codex mcp add skymate/);
   assert.match(getPrintConfig("opencode"), /"skymate"/);
 });
+
+test("brain v2.0 eliminates false screenshot/folder/chat traps", () => {
+  // Regression 1: "Open Chrome and search YouTube for lofi music." MUST NOT open Music folder
+  const yt = understandIntent("Open Chrome and search YouTube for lofi music.");
+  assert.equal(yt[0].type, "open_url");
+  assert.match(yt[0].url, /youtube\.com\/results\?search_query=lofi%20music/);
+
+  // Regression 2: "Chrome kholo aur usme github kholo" MUST NOT fuzzy-match "kholo" -> "photo" screenshot
+  const comp = understandIntent("Chrome kholo aur usme github kholo");
+  assert.ok(comp === null || !comp.some((a) => a.type === "screenshot"));
+
+  // Regression 3: "Is screen pe kya hai batao" MUST return null so AI Vision sees the screen
+  assert.equal(understandIntent("Is screen pe kya hai batao"), null);
+  assert.equal(understandIntent("Ye error samjhao"), null);
+  assert.equal(understandIntent("What is on the screen?"), null);
+
+  // Explicit folder requests still work cleanly
+  assert.equal(understandIntent("Music folder kholo")[0].folder, "music");
+  assert.equal(understandIntent("Downloads kholo")[0].folder, "downloads");
+});

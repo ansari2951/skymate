@@ -5,14 +5,17 @@ const dots = [...document.querySelectorAll("#dots span")];
 
 const wavRecorder = window.SkyMic?.createWavRecorder?.();
 let hasGeminiKey = false;
+let micDeviceId = "";
 let micActive = false;
 
 window.awaaz.getConfig?.().then((cfg) => {
   hasGeminiKey = Boolean(cfg?.keysSaved?.gemini);
+  micDeviceId = cfg?.micDeviceId || "";
 }).catch(() => {});
 
 window.awaaz.onConfigUpdated?.((cfg) => {
   hasGeminiKey = Boolean(cfg?.keysSaved?.gemini);
+  micDeviceId = cfg?.micDeviceId || "";
 });
 
 function submit() {
@@ -77,8 +80,12 @@ micBtn.addEventListener("click", async () => {
       wave.classList.add("active");
       input.placeholder = "Sun raha hoon... Dobara click karo jab bol lo";
       await wavRecorder.start({
-        maxMs: 7000,
+        maxMs: 6500,
+        deviceId: micDeviceId,
         onAutoStop: () => finishBarWav(),
+        onLevel: (lvl) => {
+          input.placeholder = `Sun raha hoon... (${lvl}%)`;
+        },
       });
       return;
     } catch (err) {
@@ -117,6 +124,10 @@ micBtn.addEventListener("click", async () => {
 window.awaaz.onFocusInput(() => {
   input.focus();
   input.select();
+});
+
+window.awaaz.onWakeTriggerMic?.(() => {
+  if (!micActive) micBtn.click();
 });
 
 window.awaaz.onStatus((s) => {

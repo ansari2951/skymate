@@ -255,6 +255,23 @@ async function refreshMcpPreview() {
   $("mcp-preview").textContent = res?.config || "";
 }
 
+async function populateMicDevices() {
+  const sel = $("mic-device-select");
+  if (!sel || !navigator.mediaDevices?.enumerateDevices) return;
+  try {
+    const devices = await navigator.mediaDevices.enumerateDevices();
+    const inputs = devices.filter((d) => d.kind === "audioinput");
+    sel.innerHTML = `<option value="">System Default Microphone</option>`;
+    for (const d of inputs) {
+      const opt = document.createElement("option");
+      opt.value = d.deviceId;
+      opt.textContent = d.label || `Microphone (${d.deviceId.slice(0, 6)})`;
+      sel.appendChild(opt);
+    }
+    sel.value = currentConfig?.micDeviceId || "";
+  } catch {}
+}
+
 async function init() {
   providerList = await window.awaaz.listProviders();
   populateProviders();
@@ -266,6 +283,7 @@ async function init() {
   syncConnectionForm();
   renderTasks();
   renderWorkflows();
+  populateMicDevices().catch(() => {});
   refreshMcpPreview().catch(() => {});
 
   allLogs = await window.awaaz.getLogs();
@@ -395,7 +413,11 @@ $("mic-btn").addEventListener("click", async () => {
       updateStatus({ state: "listening", message: "Sun raha hoon... Dobara click karo jab bol lo (ya 7s auto-stop)" });
       await wavRecorder.start({
         maxMs: 7000,
+        deviceId: currentConfig?.micDeviceId || "",
         onAutoStop: () => finishWavRecording(),
+        onLevel: (lvl) => {
+          updateStatus({ state: "listening", message: `Sun raha hoon... (Level ${lvl}%) · Dobara click karo jab bol lo` });
+        },
       });
       return;
     } catch (err) {
@@ -531,6 +553,7 @@ $("save-voice-btn").addEventListener("click", async () => {
     doubleSpaceEnabled: $("double-space-toggle").checked,
     customWakePhrase: $("wake-phrase-input").value.trim() || "Hey SkyMate",
     ttsRate: Number($("tts-rate-slider").value),
+    micDeviceId: $("mic-device-select").value || "",
     language: $("lang-select").value,
   });
   updateHeaderAndHero();

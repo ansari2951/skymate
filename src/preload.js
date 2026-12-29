@@ -42,4 +42,5 @@ contextBridge.exposeInMainWorld("awaaz", {
   onLiveStatus: (cb) => ipcRenderer.on("live-status", (_e, status) => cb(status)),
   onWakeStatus: (cb) => ipcRenderer.on("wake-status", (_e, status) => cb(status)),
   onFocusInput: (cb) => ipcRenderer.on("focus-input", () => cb()),
+  onWakeTriggerMic: (cb) => ipcRenderer.on("wake-trigger-mic", () => cb()),
 });

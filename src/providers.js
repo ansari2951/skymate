@@ -5,7 +5,7 @@ const providers = {
     id: "gemini",
     name: "Google Gemini",
     kind: "gemini",
-    defaultModel: "gemini-2.5-flash",
+    defaultModel: "gemini-3.5-flash-lite",
     requiresKey: true,
     keyHint: "AIza... (Google AI Studio)",
     baseUrl: "https://generativelanguage.googleapis.com/v1beta",

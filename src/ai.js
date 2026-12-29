@@ -253,7 +253,7 @@ async function askChat({
 
 async function transcribeAudioWithGemini({
   apiKey,
-  model = "gemini-2.5-flash",
+  model = "gemini-3.5-flash-lite",
   wavBase64,
   language = "roman_urdu",
   signal,
@@ -298,4 +298,97 @@ async function transcribeAudioWithGemini({
   return language === "roman_urdu" || language === "hinglish" ? romanize(text) : text;
 }
 
-module.exports = { planNextAction, testConnection, askChat, transcribeAudioWithGemini, extractJson, buildSystemPrompt };
+async function routeCommandWithAi({
+  provider,
+  apiKey,
+  model,
+  customBaseUrl,
+  command,
+  history = [],
+  language = "roman_urdu",
+  signal,
+}) {
+  const info = getProvider(provider);
+  if (info.requiresKey && !apiKey) return null;
+
+  const langRule =
+    language === "roman_urdu"
+      ? "Write reply/label in short natural Roman Urdu (Latin letters)."
+      : language === "hindi"
+      ? "Write reply/label in short natural Hindi."
+      : language === "english"
+      ? "Write reply/label in short clear English."
+      : "Write reply/label in short natural Hinglish (Latin letters).";
+
+  const systemPrompt = [
+    "You are SkyMate's fast Intent Router for Windows/macOS/Linux.",
+    "You fluently understand Roman Urdu, Hinglish, Urdu, Hindi, and English — including slang and typos.",
+    "Convert the user's request into a JSON array `steps` of executable actions WITHOUT taking a screenshot unless visually necessary.",
+    "Respond ONLY with valid JSON: {\"steps\":[...]}",
+    "Allowed step objects:",
+    '- {"type":"open_app","app":"chrome|notepad|calc|explorer|ms-settings:|code|msedge|mspaint","name":"Display","label":"short msg"}',
+    '- {"type":"open_url","url":"https://...","label":"short msg"} (use YouTube search URL https://www.youtube.com/results?search_query=... or Google search URL https://www.google.com/search?q=...)',
+    '- {"type":"arrange_window","op":"side_by_side|left|right|minimize|maximize|restore|close","target":"chrome","secondTarget":"notepad","label":"short msg"}',
+    '- {"type":"type_text","text":"exact text to type","label":"short msg"}',
+    '- {"type":"hotkey","keys":"^t|^w|^c|^v|^z|^s|{ENTER}|{VOLUME_UP}|{VOLUME_DOWN}|{VOLUME_MUTE}","label":"short msg"}',
+    '- {"type":"scroll","direction":"down|up","amount":5,"label":"short msg"}',
+    '- {"type":"show_desktop","label":"short msg"}',
+    '- {"type":"screenshot","label":"short msg"}',
+    '- {"type":"lock_screen","label":"short msg"}',
+    '- {"type":"battery_status","label":"short msg"}',
+    '- {"type":"wifi_status","label":"short msg"}',
+    '- {"type":"open_folder","folder":"downloads|documents|pictures|music|videos|desktop","label":"short msg"}',
+    '- {"type":"latest_screenshot","label":"short msg"}',
+    '- {"type":"clipboard_read","label":"short msg"}',
+    '- {"type":"clipboard_ai","prompt":"what to do with clipboard","label":"short msg"}',
+    '- {"type":"show_numbers","label":"short msg"}',
+    '- {"type":"hide_numbers","label":"short msg"}',
+    '- {"type":"click_number","number":1,"label":"short msg"}',
+    '- {"type":"set_reminder","ms":60000,"message":"chai","label":"short msg"}',
+    '- {"type":"run_doctor","label":"short msg"}',
+    '- {"type":"done","reply":"direct helpful answer to a general question, email draft, explanation, or greeting"}',
+    '- {"type":"need_screen"} (use ONLY when the request requires SEEING the screen — e.g., clicking a specific button on screen, reading an error on screen, describing what is on screen)',
+    "Examples:",
+    'User: "Open Chrome and search YouTube for lofi music" -> {"steps":[{"type":"open_url","url":"https://www.youtube.com/results?search_query=lofi%20music","label":"YouTube pe lofi music search kar raha hoon"}]}',
+    'User: "Yaar browser mein Pakistan vs India highlights laga do" -> {"steps":[{"type":"open_url","url":"https://www.youtube.com/results?search_query=Pakistan%20vs%20India%20highlights","label":"YouTube pe highlights search kar raha hoon"}]}',
+    'User: "Note bana do kal subah 9 baje meeting hai" -> {"steps":[{"type":"open_app","app":"notepad","name":"Notepad","label":"Notepad khol diya"},{"type":"type_text","text":"Kal subah 9 baje meeting hai","label":"Note likh diya"}]}',
+    'User: "Is screen pe kya likha hai batao" -> {"steps":[{"type":"need_screen"}]}',
+    langRule,
+  ].join("\n");
+
+  const histText = history.length ? `\nRecent context:\n${history.join("\n")}` : "";
+  const userText = `User command: ${command}${histText}`;
+
+  let rawText;
+  if (info.kind === "gemini") {
+    rawText = await callGemini({
+      apiKey,
+      model: model || info.defaultModel,
+      systemPrompt,
+      userText,
+      signal,
+    });
+  } else {
+    const baseUrl = info.id === "custom" ? String(customBaseUrl || "").replace(/\/+$/, "") : info.baseUrl;
+    if (!baseUrl) return null;
+    rawText = await callOpenAiCompatible({
+      baseUrl,
+      apiKey: apiKey || "local",
+      model: model || info.defaultModel,
+      systemPrompt,
+      userText,
+      extraHeaders: info.headers,
+      signal,
+    });
+  }
+
+  const parsed = extractJson(rawText);
+  const steps = Array.isArray(parsed?.steps) ? parsed.steps : [];
+  for (const s of steps) {
+    if (s.reply && (language === "roman_urdu" || language === "hinglish")) s.reply = romanize(s.reply);
+    if (s.label && (language === "roman_urdu" || language === "hinglish")) s.label = romanize(s.label);
+  }
+  return steps;
+}
+
+module.exports = { planNextAction, testConnection, askChat, transcribeAudioWithGemini, routeCommandWithAi, extractJson, buildSystemPrompt };

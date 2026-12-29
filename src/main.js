@@ -13,6 +13,7 @@ const {
   shell,
   clipboard,
   Notification,
+  session,
 } = require("electron");
 const fs = require("node:fs");
 const os = require("node:os");
@@ -22,7 +23,7 @@ const { spawn } = require("node:child_process");
 const { understandIntent } = require("./brain");
 const { needsApproval, validateAiAction } = require("./guard");
 const { createConfigStore } = require("./config");
-const { planNextAction, testConnection, askChat, transcribeAudioWithGemini } = require("./ai");
+const { planNextAction, testConnection, askChat, transcribeAudioWithGemini, routeCommandWithAi } = require("./ai");
 const { createContextMemory } = require("./context-memory");
 const { createReminderManager } = require("./reminders");
 const { checkForUpdates } = require("./updates");
@@ -721,12 +722,45 @@ async function runCommand(rawInput) {
     if (wfMatch && !wfMatch.found) {
       throw new Error(`Workflow nahi mila: "${wfMatch.requestedId}". Tasks tab mein available workflows dekhein.`);
     }
-    const localActions = wfMatch?.found
+    let localActions = wfMatch?.found
       ? wfMatch.expandedSteps.flatMap((stepText) => understandIntent(stepText) || [])
       : understandIntent(resolvedInput);
     if (wfMatch?.found) {
       addLog("system", `Workflow "${wfMatch.workflow.name}" (${wfMatch.expandedSteps.length} steps)`);
     }
+
+    // 1b. If offline Brain didn't match, run Gemini Smart Intent Router BEFORE taking a screenshot!
+    // Handles ANY natural Roman Urdu / Hinglish / Urdu / Hindi / English command in ~500ms!
+    if (!localActions || localActions.length === 0) {
+      const cfg = configStore.getPublic();
+      const providerInfo = getProvider(cfg.provider);
+      const apiKey = configStore.getApiKey(cfg.provider);
+      if (!providerInfo.requiresKey || apiKey) {
+        setStatus("working", "Samajh raha hoon...");
+        try {
+          const routed = await routeCommandWithAi({
+            provider: cfg.provider,
+            apiKey,
+            model: cfg.models[cfg.provider],
+            customBaseUrl: cfg.customBaseUrl,
+            command: resolvedInput,
+            history: memory.summaryForAi(4),
+            language: cfg.language,
+            signal,
+          });
+          if (signal.aborted || !revisionGuard.isCurrent(myRevision)) {
+            return { ok: false, message: "Cancelled" };
+          }
+          if (Array.isArray(routed) && routed.length > 0 && !routed.some((s) => s.type === "need_screen")) {
+            localActions = routed;
+          }
+        } catch (routeErr) {
+          if (routeErr.name === "AbortError") return { ok: false, message: "Cancelled" };
+          addLog("system", `Smart router fallback: ${routeErr.message}`);
+        }
+      }
+    }
+
     if (localActions && localActions.length > 0) {
       let prevType = null;
       const total = localActions.length;
@@ -1003,8 +1037,22 @@ function startWakeWord() {
             const bar = createFloatingBar();
             bar.show();
             bar.focus();
-            bar.webContents.send("focus-input");
-            setStatus("listening", "Sun raha hoon...");
+            emit("bar-visibility", true);
+            setStatus("listening", "Sun raha hoon... Boliye!");
+            // Hands-free magic: auto-start real Gemini voice recording inside the Floating Bar!
+            const triggerWakeAction = () => {
+              if (bar.isDestroyed()) return;
+              if (configStore?.getPublic?.().keysSaved?.gemini) {
+                bar.webContents.send("wake-trigger-mic");
+              } else {
+                bar.webContents.send("focus-input");
+              }
+            };
+            if (bar.webContents.isLoading()) {
+              bar.webContents.once("did-finish-load", triggerWakeAction);
+            } else {
+              triggerWakeAction();
+            }
           } else {
             runCommand(text);
           }
@@ -1093,6 +1141,23 @@ function dictateOnce() {
 }
 
 app.whenReady().then(() => {
+  // Always grant local microphone access for SkyMate's own file:// renderer pages!
+  session.defaultSession.setPermissionRequestHandler((wc, permission, callback) => {
+    const url = wc?.getURL?.() || "";
+    if (url.startsWith("file://") && (permission === "media" || permission === "audioCapture" || permission === "clipboard-read")) {
+      callback(true);
+      return;
+    }
+    callback(false);
+  });
+  session.defaultSession.setPermissionCheckHandler((wc, permission) => {
+    const url = wc?.getURL?.() || "";
+    if (url.startsWith("file://") && (permission === "media" || permission === "audioCapture" || permission === "clipboard-read")) {
+      return true;
+    }
+    return false;
+  });
+
   configStore = createConfigStore(app.getPath("userData"), safeStorage);
   win.warmup?.().catch(() => {});
   createTray();
@@ -1170,11 +1235,23 @@ app.whenReady().then(() => {
     }
     return { ok: false };
   });
-  ipcMain.handle("start-live", () => {
+  ipcMain.handle("start-live", async () => {
     const cfg = configStore.getPublic();
     const apiKey = configStore.getApiKey("gemini");
     if (!apiKey) return { ok: false, error: "Gemini API key missing hai." };
     try {
+      // Check if this Gemini key has any bidiGenerateContent Live model enabled before connecting
+      const checkRes = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+      if (checkRes.ok) {
+        const data = await checkRes.json();
+        const liveModels = (data.models || []).filter((m) => (m.supportedGenerationMethods || []).includes("bidiGenerateContent"));
+        if (!liveModels.length) {
+          return {
+            ok: false,
+            error: "Aapki Gemini API key par Live WebSocket (bidi) model enabled nahi hai. Home ya Floating Bar ka Mic button use karein — woh Gemini Voice (Roman Urdu) se full working hai!",
+          };
+        }
+      }
       if (liveSession) liveSession.stop();
       liveSession = createRealtimeSession({
         apiKey,
@@ -1257,7 +1334,7 @@ app.whenReady().then(() => {
     const resumeWake = Boolean(wakeProc);
     if (resumeWake) stopWakeWord();
     try {
-      const model = cfg.models?.gemini || "gemini-2.5-flash";
+      const model = cfg.models?.gemini || "gemini-3.5-flash-lite";
       const text = await transcribeAudioWithGemini({
         apiKey,
         model,

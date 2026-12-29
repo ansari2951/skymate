@@ -1,6 +1,7 @@
-// SkyMate Offline Intent Brain (src/brain.js)
-// Understands typos, Roman Urdu / Hinglish slang, mixed English-Urdu word order,
-// and short commands WITHOUT needing an API key or brittle exact phrases.
+// SkyMate Offline Intent Brain (src/brain.js) — v2.0
+// Strictly avoids false-positive fuzzy matches (e.g. never maps "kholo" -> "photo" screenshot
+// or "search YouTube for lofi music" -> Music folder).
+// Anything complex or multi-step cleanly returns null so Gemini Smart Router handles it!
 
 const { parseCommand } = require("./commands");
 const { parseReminder } = require("./reminders");
@@ -25,17 +26,32 @@ function levenshtein(a, b) {
   return dp[t.length];
 }
 
+// Common Urdu/Hinglish/English verbs & fillers must NEVER fuzzy-match app/action names.
+const reservedWords = new Set([
+  "kholo", "khol", "kholna", "kholdo", "kholde", "kholdein",
+  "karo", "kar", "kardo", "karde", "krdo", "krde", "karna",
+  "chalo", "chala", "chalao", "chal", "lagao", "lgao", "laga",
+  "batao", "btao", "bata", "likho", "likh", "likhna", "bana", "banao",
+  "dikhao", "dikha", "dekho", "dekh", "sunao", "suno", "padho", "padh",
+  "band", "roko", "ruko", "stop", "open", "close", "play", "search",
+  "find", "show", "make", "tell", "give", "what", "where", "how", "kya",
+  "hai", "hain", "mera", "meri", "mere", "uska", "usme", "isko", "yahan",
+  "wahan", "par", "pe", "pr", "mein", "me", "aur", "and", "then", "phir",
+  "for", "the", "this", "that", "from", "with", "about", "please", "plz",
+  "yaar", "yar", "bhai", "bro", "zara", "thoda", "abhi", "jaldi",
+]);
+
 function fuzzyMatch(word, candidates, maxDist = 2) {
   const w = String(word || "").toLowerCase();
   if (!w) return null;
   if (candidates.includes(w)) return w;
-  if (w.length <= 3) return null;
+  if (w.length <= 3 || reservedWords.has(w)) return null;
   let best = null;
   let bestDist = maxDist + 1;
   for (const c of candidates) {
-    if (c.length <= 2) continue;
+    if (c.length <= 3) continue;
     const d = levenshtein(w, c);
-    if (d < bestDist && d <= Math.min(maxDist, Math.floor(c.length / 2.2))) {
+    if (d < bestDist && d <= Math.min(maxDist, Math.floor(c.length / 3))) {
       bestDist = d;
       best = c;
     }
@@ -44,41 +60,44 @@ function fuzzyMatch(word, candidates, maxDist = 2) {
 }
 
 const appAliases = [
-  { app: "notepad", name: "Notepad", keys: ["notepad", "notepd", "notpad", "note", "notes", "editor"] },
-  { app: "chrome", name: "Chrome", keys: ["chrome", "chrom", "crome", "browser", "googlechrome"] },
+  { app: "notepad", name: "Notepad", keys: ["notepad", "notepd", "notpad"] },
+  { app: "chrome", name: "Chrome", keys: ["chrome", "chrom", "crome", "googlechrome"] },
   { app: "calc", name: "Calculator", keys: ["calculator", "calc", "calclator", "calculater", "hisab"] },
-  { app: "explorer", name: "File Explorer", keys: ["explorer", "files", "mycomputer", "folders"] },
+  { app: "explorer", name: "File Explorer", keys: ["explorer", "mycomputer"] },
   { app: "ms-settings:", name: "Settings", keys: ["settings", "setting", "seting", "setings"] },
-  { app: "code", name: "VS Code", keys: ["vscode", "code", "vsc"] },
-  { app: "mspaint", name: "Paint", keys: ["paint", "mspaint", "drawing"] },
-  { app: "msedge", name: "Edge", keys: ["edge", "msedge"] },
+  { app: "code", name: "VS Code", keys: ["vscode", "vsc"] },
+  { app: "mspaint", name: "Paint", keys: ["paint", "mspaint"] },
+  { app: "msedge", name: "Edge", keys: ["msedge"] },
 ];
 
 const siteAliases = [
-  { url: "https://www.youtube.com/", name: "YouTube", keys: ["youtube", "utube", "yt", "you"] },
+  { url: "https://www.youtube.com/", name: "YouTube", keys: ["youtube", "utube", "yt"] },
   { url: "https://www.google.com/", name: "Google", keys: ["google", "gogle", "googl"] },
   { url: "https://github.com/", name: "GitHub", keys: ["github", "githb"] },
-  { url: "https://mail.google.com/", name: "Gmail", keys: ["gmail", "mail", "email"] },
-  { url: "https://web.whatsapp.com/", name: "WhatsApp", keys: ["whatsapp", "watsapp", "whtsapp", "wa"] },
-  { url: "https://www.instagram.com/", name: "Instagram", keys: ["instagram", "insta", "ig"] },
-  { url: "https://chatgpt.com/", name: "ChatGPT", keys: ["chatgpt", "gpt"] },
+  { url: "https://mail.google.com/", name: "Gmail", keys: ["gmail"] },
+  { url: "https://web.whatsapp.com/", name: "WhatsApp", keys: ["whatsapp", "watsapp", "whtsapp"] },
+  { url: "https://www.instagram.com/", name: "Instagram", keys: ["instagram", "insta"] },
+  { url: "https://chatgpt.com/", name: "ChatGPT", keys: ["chatgpt"] },
   { url: "https://gemini.google.com/", name: "Gemini", keys: ["gemini"] },
 ];
 
 const openWords = new Set(["khol", "kholo", "khole", "open", "opn", "launch", "start", "chala", "chalao", "lagao", "krdo", "karde", "dein"]);
-const stopWords = new Set(["yaar", "yar", "bhai", "bro", "plz", "please", "zara", "mera", "mere", "ko", "pe", "par", "mein", "me", "pr", "karo", "kr", "krdo", "kar", "do", "de", "dein", "lo", "le", "na", "ab", "phir", "fir", "ok", "hey", "hi", "skymate"]);
+const stopWords = new Set(["yaar", "yar", "bhai", "bro", "plz", "please", "zara", "mera", "mere", "ko", "pe", "par", "mein", "me", "pr", "karo", "kr", "krdo", "kar", "do", "de", "dein", "lo", "le", "na", "ab", "phir", "fir", "ok", "hey", "hi", "skymate", "the", "a", "an"]);
 
 function understandIntent(rawInput) {
-  const raw = String(rawInput || "").trim();
+  const raw = String(rawInput || "").trim().replace(/[.!?।]+$/u, "").trim();
   if (!raw) return null;
+
+  const lower = raw.toLowerCase().replace(/[.!?।,]+/gu, " ").replace(/\s+/g, " ").trim();
+
+  // If the user explicitly asks about what's ON THE SCREEN, NEVER hijack locally -> hand over to Vision!
+  if (/\b(on screen|on the screen|is screen|screen pe|screen par|screen pr|what is on|what's on|yeh error|ye error|is error|this error|yeh button|ye button|this page|is page|yeh window|ye window|look at|read this|kya dikh|kya likha|kahan hai)\b/i.test(lower)) {
+    return null;
+  }
 
   // 1. First try the exact structured parser (supports chained commands, tiling, typing, exact Urdu/Hindi)
   const exact = parseCommand(raw);
   if (exact && exact.length > 0) return exact;
-
-  const lower = raw.toLowerCase().replace(/[.!?।,]+/gu, " ").trim();
-  const tokens = lower.split(/\s+/).filter(Boolean);
-  const meaningful = tokens.filter((t) => !stopWords.has(t));
 
   // 1b. Timers & Reminders ("10 minute baad chai ka yaad dila dena")
   if (/\b(timer|reminder|remind|yaad|baad)\b/i.test(lower) && /\d+\s*(sec|second|min|minute|hour|hr|ghant|s|m|h)\b/i.test(lower)) {
@@ -106,28 +125,28 @@ function understandIntent(rawInput) {
     return [{ type: "lock_screen", label: "Screen lock kar raha hoon" }];
   }
 
-  // 1d. Quick Folders & Latest Screenshot
+  // 1d. Quick Folders & Latest Screenshot (STRICT — never hijack YouTube/Google searches containing "music"/"videos"!)
   if (/\b(latest screenshot|last screenshot|aakhri screenshot|pichla screenshot)\b/i.test(lower)) {
     return [{ type: "latest_screenshot", label: "Latest screenshot khol raha hoon" }];
   }
-  const folderMap = {
-    downloads: "downloads",
-    download: "downloads",
-    documents: "documents",
-    document: "documents",
-    pictures: "pictures",
-    photos: "pictures",
-    music: "music",
-    videos: "videos",
-    "desktop folder": "desktop",
-  };
-  for (const [k, v] of Object.entries(folderMap)) {
-    if (lower.includes(k) && /\b(khol|kholo|open|dikhao|show|folder)\b/i.test(lower)) {
-      return [{ type: "open_folder", folder: v, label: `${v} folder khol diya` }];
+  const hasWebSearch = /\b(youtube|yt|google|search|song|gaana|gana|lofi|play|chalao|lagao|lgao)\b/i.test(lower);
+  if (!hasWebSearch) {
+    const folderPatterns = [
+      ["downloads", /^(?:open |kholo |khol )?(?:my |mera )?downloads?(?: folder)?(?: khol(?:o| do| dein)?)?$/i],
+      ["documents", /^(?:open |kholo |khol )?(?:my |mera )?documents?(?: folder)?(?: khol(?:o| do| dein)?)?$/i],
+      ["pictures", /^(?:open |kholo |khol )?(?:my |mera )?(?:pictures|photos)(?: folder)?(?: khol(?:o| do| dein)?)?$/i],
+      ["music", /^(?:open |kholo |khol )?(?:my |mera )?music(?: folder)?(?: khol(?:o| do| dein)?)?$/i],
+      ["videos", /^(?:open |kholo |khol )?(?:my |mera )?videos?(?: folder)?(?: khol(?:o| do| dein)?)?$/i],
+      ["desktop", /^(?:open |kholo |khol )?(?:my |mera )?desktop folder(?: khol(?:o| do| dein)?)?$/i],
+    ];
+    for (const [folder, re] of folderPatterns) {
+      if (re.test(lower)) {
+        return [{ type: "open_folder", folder, label: `${folder} folder khol diya` }];
+      }
     }
   }
 
-  // 1e. Clipboard Assistant ("jo copy kiya hai summarize karo", "clipboard translate karo", "clipboard padh ke sunao")
+  // 1e. Clipboard Assistant
   if (/\b(clipboard|copy kiya|copied text|jo copy)\b/i.test(lower)) {
     if (/\b(padh|read|sunao|speak)\b/i.test(lower)) {
       return [{ type: "clipboard_read", label: "Clipboard padh raha hoon" }];
@@ -135,36 +154,80 @@ function understandIntent(rawInput) {
     return [{ type: "clipboard_ai", prompt: raw, label: "Clipboard analyze kar raha hoon" }];
   }
 
-  // 2. Greetings / Help / Identity
-  if (/\b(salam|salaam|slm|assalam|aoa|hi|hello|hey|haal|kaise|who are you|tum kaun|apna naam)\b/i.test(lower)) {
-    return [{ type: "done", reply: "Walaikum Assalam! Main SkyMate hoon — aapka AI desktop assistant. Boliye kya kaam karna hai?" }];
+  const tokens = lower.split(/\s+/).filter(Boolean);
+  const meaningful = tokens.filter((t) => !stopWords.has(t));
+
+  // 2. Greetings / Time / Date / Help (short commands only)
+  if (tokens.length <= 5 && /^(?:salam|salaam|slm|assalam|assalamualaikum|aoa|hi|hello|hey|kya haal hai|kaise ho|who are you|tum kaun ho)/i.test(lower)) {
+    return [{ type: "done", reply: "Walaikum Assalam! Main SkyMate hoon — boliye kya kaam karna hai?" }];
   }
-  if (/\b(time|waqt|kitne baje)\b/i.test(lower)) {
+  if (/\b(time kya|what time|current time|waqt kya|kitne baje)\b/i.test(lower) || lower === "time") {
     return [{ type: "done", reply: `Abhi time hai: ${new Date().toLocaleTimeString()}` }];
   }
-  if (/\b(date|tareekh|aaj ki date)\b/i.test(lower)) {
+  if (/\b(date batao|aaj ki date|what date|today date|tareekh)\b/i.test(lower) || lower === "date") {
     return [{ type: "done", reply: `Aaj ki date hai: ${new Date().toLocaleDateString()}` }];
   }
-  if (/\b(help|madad|kya kar sakte)\b/i.test(lower)) {
+  if (/^(?:help|madad|kya kar sakte ho)$/i.test(lower)) {
     return [{
       type: "done",
-      reply: "Main apps khol sakta hoon (Chrome, Notepad), YouTube/Google search, window side-by-side, screenshot, volume, numbers overlay aur AI screen tasks kar sakta hoon!",
+      reply: "Main apps khol sakta hoon (Chrome, Notepad), YouTube/Google search, window side-by-side, screenshot, volume, reminders, clipboard, numbers overlay aur AI screen tasks kar sakta hoon!",
     }];
   }
 
-  // 3. Screenshot (with typo tolerance)
-  if (meaningful.some((t) => fuzzyMatch(t, ["screenshot", "screnshot", "scrnshot", "snap", "tasveer", "photo"], 2))) {
+  // 3. YouTube / Google search — handles BOTH "yt pe lofi song lgao" AND "open chrome and search youtube for lofi music"
+  const ytEnglish = /\bsearch\s+(?:youtube|yt)\s+(?:for\s+)?(.+)$/i.exec(raw);
+  const ytHindi = /\b(?:youtube|utube|yt)\s+(?:pe|par|pr|mein|me|for|pay)\s*(.+)$/i.exec(raw);
+  const ytRaw = ytEnglish?.[1] || ytHindi?.[1];
+  if (ytRaw) {
+    const q = ytRaw
+      .replace(/\b(?:yaar|yar|bhai|zara|plz|please|search|karo|krdo|kr|do|dein|chalao|chala|lagao|lgao|play|dikhao|kholo|khol|open)\b/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (q) {
+      return [{
+        type: "open_url",
+        url: `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`,
+        label: `YouTube pe "${q}" search kar raha hoon`,
+      }];
+    }
+  }
+
+  const gEnglish = /\bsearch\s+(?:google)\s+(?:for\s+)?(.+)$/i.exec(raw);
+  const gHindi = /\b(?:google|gogle|googl)\s+(?:pe|par|pr|mein|me|for|pay)\s*(.+)$/i.exec(raw);
+  const gRaw = gEnglish?.[1] || gHindi?.[1];
+  if (gRaw) {
+    const q = gRaw
+      .replace(/\b(?:yaar|yar|bhai|zara|plz|please|search|karo|krdo|kr|do|dein|dikhao|batao|dhundo|kholo|khol|open)\b/gi, "")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (q && !/^(?:chrome|chrom)$/i.test(q)) {
+      return [{
+        type: "open_url",
+        url: `https://www.google.com/search?q=${encodeURIComponent(q)}`,
+        label: `Google pe "${q}" search kar raha hoon`,
+      }];
+    }
+  }
+
+  // Never let loose fuzzy matching hijack multi-clause / compound commands!
+  const isCompound = /\b(aur|and|then|phir|fir|usme|usmein|wahan|ke baad)\b/i.test(lower);
+  if (isCompound || meaningful.length > 4) {
+    return null;
+  }
+
+  // 4. Screenshot (strict — NO "photo" fuzzy trap!)
+  if (meaningful.some((t) => fuzzyMatch(t, ["screenshot", "screnshot", "scrnshot", "tasveer"], 2))) {
     return [{ type: "screenshot", label: "Screenshot save ho gaya" }];
   }
 
-  // 4. Desktop show / minimize all
-  if (meaningful.some((t) => fuzzyMatch(t, ["desktop", "dsktop", "desk"], 2))) {
+  // 5. Desktop show / minimize all
+  if (meaningful.some((t) => fuzzyMatch(t, ["desktop", "dsktop"], 2))) {
     return [{ type: "show_desktop", label: "Desktop dikha raha hoon" }];
   }
 
-  // 5. Volume / Mute intent (Roman Urdu + Hinglish + English)
+  // 6. Volume / Mute intent
   if (meaningful.some((t) => fuzzyMatch(t, ["volume", "volum", "awaz", "awaaz", "awz", "sound"], 1))) {
-    if (meaningful.some((t) => ["mute", "band", "chup", "off", "silenc", "silent"].includes(t))) {
+    if (meaningful.some((t) => ["mute", "band", "chup", "off", "silent"].includes(t))) {
       return [{ type: "hotkey", keys: "{VOLUME_MUTE}", label: "Awaz mute/unmute kar di" }];
     }
     if (meaningful.some((t) => ["kam", "down", "low", "decrease", "ghatao", "neeche"].includes(t))) {
@@ -178,7 +241,7 @@ function understandIntent(rawInput) {
     return [{ type: "hotkey", keys: "{VOLUME_MUTE}", label: "Awaz mute/unmute kar di" }];
   }
 
-  // 6. Scroll intent (with typo tolerance)
+  // 7. Scroll intent (short commands only)
   if (meaningful.some((t) => ["niche", "neeche", "neechy", "down", "nichay"].includes(t))) {
     return [{ type: "scroll", direction: "down", label: "Neeche scroll kar raha hoon" }];
   }
@@ -186,38 +249,7 @@ function understandIntent(rawInput) {
     return [{ type: "scroll", direction: "up", label: "Upar scroll kar raha hoon" }];
   }
 
-  // 7. YouTube / Google search with messy phrasing ("yt pe song lgao", "google pr weather")
-  const ytMatch = /\b(?:youtube|utube|yt)\s+(?:pe|par|pr|mein|me|for|pay)?\s*(.+)$/i.exec(raw.replace(/[.!?]+$/, ""));
-  if (ytMatch) {
-    const q = ytMatch[1]
-      .replace(/\b(?:yaar|yar|bhai|zara|plz|please|search|karo|krdo|kr|do|dein|chalao|chala|lagao|lgao|play|dikhao|kholo|khol|open)\b/gi, "")
-      .replace(/\s+/g, " ")
-      .trim();
-    if (q) {
-      return [{
-        type: "open_url",
-        url: `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`,
-        label: `YouTube pe "${q}" search kar raha hoon`,
-      }];
-    }
-  }
-
-  const gMatch = /\b(?:google|gogle|googl)\s+(?:pe|par|pr|mein|me|for|pay)?\s*(.+)$/i.exec(raw.replace(/[.!?]+$/, ""));
-  if (gMatch) {
-    const q = gMatch[1]
-      .replace(/\b(?:yaar|yar|bhai|zara|plz|please|search|karo|krdo|kr|do|dein|dikhao|batao|dhundo|kholo|khol|open)\b/gi, "")
-      .replace(/\s+/g, " ")
-      .trim();
-    if (q && !/^(?:chrome|chrom)$/i.test(q)) {
-      return [{
-        type: "open_url",
-        url: `https://www.google.com/search?q=${encodeURIComponent(q)}`,
-        label: `Google pe "${q}" search kar raha hoon`,
-      }];
-    }
-  }
-
-  // 8. Fuzzy site open ("watsapp khol dy", "insta open", "yt chala")
+  // 8. Fuzzy single site/app open
   const hasOpenVerb = tokens.some((t) => openWords.has(t)) || meaningful.length === 1;
   if (hasOpenVerb) {
     for (const site of siteAliases) {
@@ -225,7 +257,6 @@ function understandIntent(rawInput) {
         return [{ type: "open_url", url: site.url, label: `${site.name} khol diya` }];
       }
     }
-    // 9. Fuzzy local app open ("notepd open krdo", "chrom khol dy", "calc")
     for (const entry of appAliases) {
       if (meaningful.some((t) => fuzzyMatch(t, entry.keys, 2))) {
         return [{ type: "open_app", app: entry.app, name: entry.name, label: `${entry.name} khol diya` }];
@@ -233,15 +264,15 @@ function understandIntent(rawInput) {
     }
   }
 
-  // 10. Smart Chat / Q&A Mode (after offline commands so "date batao" / "time" stay instant & offline!)
+  // 9. Standalone Chat / Draft mode (only when no desktop/screen keywords)
   if (
-    /\b(email|draft|essay|story|poem|translate|summarize|summary|explain|samjhao|batao|kya hota|matlab|meaning|grammar|fix|rewrite|code likh|python|javascript)\b/i.test(lower) &&
+    /\b(email|draft|essay|story|poem|translate|summarize|summary|grammar|rewrite|code likh|python|javascript)\b/i.test(lower) &&
     !/\b(click|scroll|notepad|chrome|youtube|screenshot|window|side by side|minimize|maximize|band)\b/i.test(lower)
   ) {
     return [{ type: "ai_chat", prompt: raw, label: "Jawab taiyar kar raha hoon..." }];
   }
 
-  // Unknown / complex visual task -> hand over to AI Vision Brain
+  // Hand over to Gemini Smart Intent Router (and then AI Vision if need_screen)
   return null;
 }
 
