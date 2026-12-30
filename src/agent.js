@@ -16,6 +16,10 @@ const AGENT_TOOL_DESCRIPTIONS = [
   '- clipboard_write({"text":"..."}) -> copies text to clipboard.',
   '- save_email_draft({"to":"email@co.com","subject":"...","body":"...","company":"...","sourceUrl":"..."}) -> saves draft in awaiting_approval state and prepares it for user review!',
   '- list_drafts({}) -> lists saved email drafts and their approval status.',
+  '- browser_open({"url":"https://..."}) -> opens a real Chrome tab (JS/React rendering!) via CDP, returns title, text, emails & CAPTCHA check.',
+  '- browser_snapshot({}) -> lists real numbered interactive DOM elements ([1] <a>, [2] <input>, [3] <button>), visible text & emails.',
+  '- browser_click({"index":1,"text":"Contact","selector":""}) -> clicks a real DOM element by snapshot index, visible text, or CSS selector.',
+  '- browser_fill({"index":2,"value":"hello","pressEnter":false}) -> fills a real input/textarea (React-safe!).',
   '- open_url({"url":"https://..."}) -> opens a webpage in user browser (never use for sending unapproved emails!).',
   '- play_youtube({"query":"song name","index":1}) -> plays a YouTube video directly.',
   '- open_app({"app":"notepad|chrome|calc|explorer"}) -> opens a desktop app.',
@@ -38,7 +42,8 @@ function buildAgentSystemPrompt({ language = "auto", memoryFacts = [], localTime
     "CRITICAL RULES:",
     "- NEVER invent or fabricate email addresses, URLs, or file contents — ONLY use emails/facts returned by tools!",
     "- If an email outreach / email draft task is requested:",
-    "  1. First call extract_company_contacts on the domain/URL (if user gave a company name without domain, call wiki_research or try likely domain like company.com).",
+    "  1. First call extract_company_contacts on the domain/URL (if 0 emails found because of JS rendering, use browser_open + browser_snapshot!).",
+  "  2. If a tool reports captchaDetected=true, STOP immediately and ask the user to complete the CAPTCHA directly in Chrome — never try to bypass it.",
     "  2. Once you have real context/emails, call save_email_draft with a concise, personalized, ready-to-send draft (include the real email found, or empty `to` if none found publicly).",
     "  3. Then call finish with needs_approval=true summarizing what you found and asking the user to approve before sending!",
     "- NEVER send/open email compose automatically without user approval — always save_email_draft first!",
@@ -61,7 +66,7 @@ function isAgentGoal(rawInput) {
   const hasDomain = /\b[a-z0-9-]+(?:\.[a-z0-9-]+)*\.(?:com|org|net|io|ai|co|pk|uk|dev|app|edu|gov)\b/i.test(s);
   const hasOutreach = /\b(outreach|cold email|email utha\w*|email nikal\w*|email dhoond\w*|email dhund\w*|contact email|email find|find email|extract email|draft bana\w*|draft likh\w*|approval|approve|gmail draft|send email|email bhej\w*)\b/i.test(s);
   const hasFileAgent = /\b(list files|files list|files dikhao|folder mein|file padh|read file|file bana|save file|write file|file mein save|report bana|file save)\b/i.test(s);
-  const hasWebAgent = /\b(fetch|website check|site check|company research|research karo|analyze website|page padh|list drafts|mere drafts|saved drafts)\b/i.test(s);
+  const hasWebAgent = /\b(fetch|website check|site check|company research|research karo|analyze website|page padh|list drafts|mere drafts|saved drafts|form fill|fill form|browser mein ja|chrome mein ja ke|dom click|snapshot)\b/i.test(s);
   return hasOutreach || hasFileAgent || hasWebAgent || (hasDomain && /\b(email|contact|draft|about|info|research|check|summary|outreach|utha|nikal|batao)\b/i.test(s));
 }
 

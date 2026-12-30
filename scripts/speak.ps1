@@ -10,6 +10,12 @@ param(
 try {
     Add-Type -AssemblyName System.Speech
     $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
+    try {
+        $female = $synth.GetInstalledVoices() | Where-Object {
+            $_.Enabled -and ($_.VoiceInfo.Gender -eq [System.Speech.Synthesis.VoiceGender]::Female -or $_.VoiceInfo.Name -like "*Zira*")
+        } | Select-Object -First 1
+        if ($female) { $synth.SelectVoice($female.VoiceInfo.Name) }
+    } catch {}
     if ($Rate -lt -5) { $Rate = -5 }
     if ($Rate -gt 5) { $Rate = 5 }
     $synth.Rate = $Rate

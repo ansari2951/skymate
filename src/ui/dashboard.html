@@ -183,7 +183,18 @@
             </label>
 
             <label class="field">
-              <span>Voice Reply Speed (TTS): <strong id="tts-rate-val">1</strong></span>
+              Voice Persona (Woman / Girl Voice)
+              <select id="tts-voice-select">
+                <option value="Aoede">Aoede — Warm Girl (Neural)</option>
+                <option value="Leda">Leda — Young Girl (Neural)</option>
+                <option value="Kore">Kore — Calm Woman (Neural)</option>
+                <option value="Zephyr">Zephyr — Bright Woman (Neural)</option>
+                <option value="windows_female">Microsoft Zira — Female (Offline)</option>
+              </select>
+            </label>
+
+            <label class="field">
+              <span>Voice Reply Speed (Offline TTS): <strong id="tts-rate-val">1</strong></span>
               <input id="tts-rate-slider" type="range" min="-5" max="5" step="1" value="1" />
             </label>
 
@@ -284,6 +295,24 @@
               <button id="clear-key-btn" class="danger">Remove Key</button>
             </div>
             <div id="conn-msg" class="note"></div>
+          </div>
+
+          <div class="card" style="margin-top:16px">
+            <strong>Gmail SMTP (Direct Background Send after Approval)</strong>
+            <div class="note">Optional: Apna Gmail + 16-letter Google App Password (DPAPI encrypted) add karo taake approve hote hi email direct background mein send ho jaye. Warna Gmail Compose pre-filled khulega.</div>
+            <label class="field">
+              Gmail Address
+              <input id="gmail-user-input" type="text" placeholder="you@gmail.com" />
+            </label>
+            <label class="field">
+              <span>Gmail App Password <span id="gmail-state" class="note"></span></span>
+              <input id="gmail-pass-input" type="password" placeholder="16-letter App Password (blank chhodo agar change nahi karna)" />
+            </label>
+            <div class="row">
+              <button id="save-gmail-btn" class="primary">Save Gmail SMTP</button>
+              <button id="clear-gmail-btn" class="danger">Remove Gmail</button>
+            </div>
+            <div id="gmail-msg" class="note"></div>
           </div>
 
           <div class="card" style="margin-top:16px">

@@ -4,6 +4,7 @@ contextBridge.exposeInMainWorld("awaaz", {
   getConfig: () => ipcRenderer.invoke("get-config"),
   listProviders: () => ipcRenderer.invoke("list-providers"),
   listLanguages: () => ipcRenderer.invoke("list-languages"),
+  listVoices: () => ipcRenderer.invoke("list-voices"),
   openCoach: () => ipcRenderer.invoke("open-coach"),
   openSetup: () => ipcRenderer.invoke("open-setup"),
   toggleIsland: () => ipcRenderer.invoke("toggle-island"),
@@ -45,4 +46,6 @@ contextBridge.exposeInMainWorld("awaaz", {
   onWakeStatus: (cb) => ipcRenderer.on("wake-status", (_e, status) => cb(status)),
   onFocusInput: (cb) => ipcRenderer.on("focus-input", () => cb()),
   onWakeTriggerMic: (cb) => ipcRenderer.on("wake-trigger-mic", () => cb()),
+  onPlayTtsAudio: (cb) => ipcRenderer.on("play-tts-audio", (_e, payload) => cb(payload)),
+  onStopTtsAudio: (cb) => ipcRenderer.on("stop-tts-audio", () => cb()),
 });

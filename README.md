@@ -4,7 +4,7 @@
 
 <br /><br />
 
-[![Release](https://img.shields.io/badge/release-v4.0.0-52c7a4?style=flat-square)](releases/v4.0.0.md)
+[![Release](https://img.shields.io/badge/release-v5.0.0-52c7a4?style=flat-square)](releases/v5.0.0.md)
 [![OS](https://img.shields.io/badge/OS-Windows%20%7C%20macOS%20%7C%20Linux-2563eb?style=flat-square)](#download--releases)
 [![Electron](https://img.shields.io/badge/Electron-35-47848F?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![LinkedIn](https://img.shields.io/badge/Connect-LinkedIn-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/faizan-seo-outreach/)
@@ -14,7 +14,9 @@
 
 ---
 
-## What you can do in v4.0.0
+## What you can do in v5.0.0
+
+- **Neural Woman/Girl Voice + Direct Gmail SMTP + Real Chrome CDP Automation (NEW in v5.0.0)** — Natural Gemini neural female voice (`Aoede`, `Leda`, `Kore`, `Zephyr` — plus offline **Microsoft Zira Female** fallback!), **direct background Gmail SMTP send** after your approval (App Password encrypted with DPAPI), and **zero-dependency Chrome DevTools DOM automation** (`browser_open`, `browser_snapshot`, `browser_click`, `browser_fill`) with CAPTCHA stop-guard!
 
 - **Autonomous Tool-Using Agent Mode (NEW in v4.0.0 · Antigravity-style!)** — Give SkyMate a multi-step goal: *“iana.org ki email uthao aur SEO outreach draft bana ke mujhe dikhao”* → watches the live ReAct loop (**Think → Real Tool → Observe → Draft**) extract real contact emails from homepage + `/contact` + `/about`, personalize an email draft, pause for **your approval**, revise on command (*“thoda short karo”*), and open pre-filled **Gmail Compose** only after you say **“haan bhej do”**! Also supports local files (`list_dir`, `read_file`, `write_file`), Wikipedia research, clipboard, reminders, and approval-gated shell commands.
 

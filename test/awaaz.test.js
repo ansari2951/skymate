@@ -21,6 +21,9 @@ const {
   isDraftRevisionCommand,
   runAgentLoop,
 } = require("../src/agent");
+const { FEMALE_VOICES, isAllowedVoice, cleanSpeechText, synthesizeFemaleVoice } = require("../src/tts");
+const { isValidEmail, formatRfcMessage, sendSmtpEmail } = require("../src/email");
+const { findBrowserExecutable, detectCaptchaSignal } = require("../src/browser-agent");
 const { createContextMemory } = require("../src/context-memory");
 const { createBrainMemory } = require("../src/brain-memory");
 const { compareVersions, checkForUpdates } = require("../src/updates");
@@ -624,4 +627,73 @@ test("v4.0.0 autonomous ReAct agent tools, safety guards, draft approval loop", 
   assert.equal(res.needsApproval, true);
   assert.equal(res.lastDraft.to, "iana@iana.org");
   assert.match(formatDraftCard(res.lastDraft), /iana@iana\.org/);
+});
+
+test("v5.0.0 female neural TTS, Gmail SMTP framing & mock send, Chrome CDP helpers", async () => {
+  const { EventEmitter } = require("node:events");
+  // Female voice catalog & cleaning
+  assert.ok(FEMALE_VOICES.some((v) => v.id === "Aoede"));
+  assert.ok(FEMALE_VOICES.some((v) => v.id === "windows_female"));
+  assert.equal(isAllowedVoice("Aoede"), true);
+  assert.equal(isAllowedVoice("fake_voice"), false);
+  assert.equal(cleanSpeechText("Hello `world` https://x.com **test**"), "Hello world test");
+
+  const ttsRes = await synthesizeFemaleVoice({
+    apiKey: "test-key",
+    text: "Salam Faizan",
+    voiceName: "Aoede",
+    fetchFn: async () => ({
+      ok: true,
+      json: async () => ({
+        candidates: [{ content: { parts: [{ inlineData: { mimeType: "audio/wav", data: "UklGRg==" } }] } }],
+      }),
+    }),
+  });
+  assert.equal(ttsRes.ok, true);
+  assert.equal(ttsRes.voiceName, "Aoede");
+  assert.equal(ttsRes.mimeType, "audio/wav");
+
+  // SMTP formatting & full mock TLS protocol handshake
+  assert.equal(isValidEmail("faizan@example.org"), true);
+  assert.equal(isValidEmail("bad-email"), false);
+  const rfc = formatRfcMessage({ from: "a@b.com", to: "c@d.com", subject: "Salam", body: "Line 1\nLine 2" });
+  assert.match(rfc, /From: a@b\.com/);
+  assert.match(rfc, /Content-Transfer-Encoding: base64/);
+
+  const sentLines = [];
+  const smtpRes = await sendSmtpEmail({
+    user: "a@gmail.com",
+    pass: "abcd efgh ijkl mnop",
+    to: "client@acme.io",
+    subject: "SEO Outreach",
+    body: "Hello team",
+    connectFn: () => {
+      const sock = new EventEmitter();
+      sock.write = (data) => {
+        const s = String(data).trim();
+        sentLines.push(s.slice(0, 30));
+        setImmediate(() => {
+          if (s.startsWith("EHLO")) sock.emit("data", "250-smtp.gmail.com\r\n250 OK\r\n");
+          else if (s === "AUTH LOGIN") sock.emit("data", "334 VXNlcm5hbWU6\r\n");
+          else if (sentLines.length === 3) sock.emit("data", "334 UGFzc3dvcmQ6\r\n");
+          else if (sentLines.length === 4) sock.emit("data", "235 2.7.0 Accepted\r\n");
+          else if (s.startsWith("MAIL FROM")) sock.emit("data", "250 2.1.0 OK\r\n");
+          else if (s.startsWith("RCPT TO")) sock.emit("data", "250 2.1.5 OK\r\n");
+          else if (s === "DATA") sock.emit("data", "354 Go ahead\r\n");
+          else if (s.endsWith(".")) sock.emit("data", "250 2.0.0 OK queued\r\n");
+        });
+      };
+      sock.end = () => {};
+      sock.destroy = () => {};
+      setImmediate(() => sock.emit("data", "220 smtp.gmail.com ESMTP\r\n"));
+      return sock;
+    },
+  });
+  assert.equal(smtpRes.ok, true);
+  assert.equal(smtpRes.to, "client@acme.io");
+
+  // Browser CDP detection & CAPTCHA guard
+  assert.ok(typeof findBrowserExecutable() === "string");
+  assert.equal(detectCaptchaSignal("Please verify you are human", "https://example.com"), true);
+  assert.equal(detectCaptchaSignal("Welcome to IANA contact page", "https://iana.org/contact"), false);
 });

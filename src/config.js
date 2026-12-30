@@ -7,6 +7,7 @@ const { providerIds, defaultModels, validateApiKeyFormat } = require("./provider
 const { defaultExcludedApps, normalizeExcludedApps } = require("./session-policy");
 const { defaultWorkflows, normalizeWorkflow } = require("./workflows");
 const { coreCodes, languageCode } = require("./languages");
+const { DEFAULT_FEMALE_VOICE, isAllowedVoice } = require("./tts");
 
 const defaultTasks = [
   { id: "study", name: "Study Mode", command: "Notepad kholo aur YouTube pe lofi music search karo" },
@@ -29,7 +30,9 @@ const defaults = {
   wakeWordEnabled: false,
   customWakePhrase: "Hey SkyMate",
   voiceRepliesEnabled: true,
+  ttsVoice: DEFAULT_FEMALE_VOICE,
   ttsRate: 1,
+  gmailUser: "",
   micDeviceId: "",
   doubleSpaceEnabled: false,
   onboarded: false,
@@ -92,7 +95,10 @@ function createConfigStore(userDataDir, safeStorage) {
       wakeWordEnabled: Boolean(cfg.wakeWordEnabled),
       customWakePhrase: String(cfg.customWakePhrase || "Hey SkyMate"),
       voiceRepliesEnabled: cfg.voiceRepliesEnabled !== false,
+      ttsVoice: isAllowedVoice(cfg.ttsVoice) ? cfg.ttsVoice : DEFAULT_FEMALE_VOICE,
       ttsRate: Number.isFinite(Number(cfg.ttsRate)) ? Number(cfg.ttsRate) : 1,
+      gmailUser: String(cfg.gmailUser || ""),
+      gmailSmtpReady: Boolean((cfg.gmailUser || process.env.SKYMATE_GMAIL_USER) && (cfg.secrets?.gmail_smtp || process.env.SKYMATE_GMAIL_APP_PASSWORD)),
       micDeviceId: String(cfg.micDeviceId || ""),
       doubleSpaceEnabled: Boolean(cfg.doubleSpaceEnabled),
       onboarded: Boolean(cfg.onboarded),
@@ -159,8 +165,25 @@ function createConfigStore(userDataDir, safeStorage) {
     if (typeof input.customWakePhrase === "string" && input.customWakePhrase.trim()) {
       cfg.customWakePhrase = input.customWakePhrase.trim().slice(0, 40);
     }
+    if (input.ttsVoice && isAllowedVoice(input.ttsVoice)) {
+      cfg.ttsVoice = input.ttsVoice;
+    }
     if (input.ttsRate !== undefined && Number.isFinite(Number(input.ttsRate))) {
       cfg.ttsRate = Math.max(-5, Math.min(5, Math.round(Number(input.ttsRate))));
+    }
+    if (typeof input.gmailUser === "string") {
+      cfg.gmailUser = input.gmailUser.trim().slice(0, 160);
+    }
+    if (input.clearGmail) {
+      cfg.gmailUser = "";
+      delete cfg.secrets.gmail_smtp;
+    }
+    if (typeof input.gmailAppPassword === "string" && input.gmailAppPassword.trim()) {
+      const pw = input.gmailAppPassword.replace(/\s+/g, "");
+      if (!safeStorage?.isEncryptionAvailable?.()) {
+        throw new Error("OS encryption unavailable on this device.");
+      }
+      cfg.secrets.gmail_smtp = "enc:" + safeStorage.encryptString(pw).toString("base64");
     }
     if (typeof input.micDeviceId === "string") cfg.micDeviceId = input.micDeviceId.trim();
     if (typeof input.doubleSpaceEnabled === "boolean") cfg.doubleSpaceEnabled = input.doubleSpaceEnabled;
@@ -200,7 +223,24 @@ function createConfigStore(userDataDir, safeStorage) {
     return getPublic();
   }
 
-  return { loadRaw, getPublic, getApiKey, saveSettings, filePath };
+  function getGmailConfig() {
+    const cfg = loadRaw();
+    const user = String(process.env.SKYMATE_GMAIL_USER || cfg.gmailUser || "").trim();
+    let pass = String(process.env.SKYMATE_GMAIL_APP_PASSWORD || "").trim();
+    if (!pass && cfg.secrets?.gmail_smtp) {
+      const stored = cfg.secrets.gmail_smtp;
+      if (stored.startsWith("enc:") && safeStorage?.isEncryptionAvailable?.()) {
+        try {
+          pass = safeStorage.decryptString(Buffer.from(stored.slice(4), "base64"));
+        } catch {
+          pass = "";
+        }
+      }
+    }
+    return { user, pass, ready: Boolean(user && pass) };
+  }
+
+  return { loadRaw, getPublic, getApiKey, getGmailConfig, saveSettings, filePath };
 }
 
 module.exports = { createConfigStore, defaults };

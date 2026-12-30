@@ -29,6 +29,12 @@ function Ensure-Synth {
         Add-Type -AssemblyName System.Speech
         $script:synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
         $script:synth.Volume = 92
+        try {
+            $female = $script:synth.GetInstalledVoices() | Where-Object {
+                $_.Enabled -and ($_.VoiceInfo.Gender -eq [System.Speech.Synthesis.VoiceGender]::Female -or $_.VoiceInfo.Name -like "*Zira*")
+            } | Select-Object -First 1
+            if ($female) { $script:synth.SelectVoice($female.VoiceInfo.Name) }
+        } catch {}
     }
     return $script:synth
 }

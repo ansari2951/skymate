@@ -60,8 +60,11 @@ function updateHeaderAndHero() {
   $("tts-toggle").checked = currentConfig.voiceRepliesEnabled !== false;
   $("double-space-toggle").checked = Boolean(currentConfig.doubleSpaceEnabled);
   $("wake-phrase-input").value = currentConfig.customWakePhrase || "Hey SkyMate";
+  $("tts-voice-select").value = currentConfig.ttsVoice || "Aoede";
   $("tts-rate-slider").value = currentConfig.ttsRate ?? 1;
   $("tts-rate-val").textContent = String(currentConfig.ttsRate ?? 1);
+  if ($("gmail-user-input")) $("gmail-user-input").value = currentConfig.gmailUser || "";
+  if ($("gmail-state")) $("gmail-state").textContent = currentConfig.gmailSmtpReady ? "· Connected (encrypted)" : "· Not set";
   const langLegacy = { english: "en", hindi: "hi", urdu: "ur" };
   $("lang-select").value = langLegacy[currentConfig.language] || currentConfig.language || "roman_urdu";
   if (!$("lang-select").value) $("lang-select").value = "roman_urdu";
@@ -296,11 +299,29 @@ async function populateLanguages() {
   } catch {}
 }
 
+async function populateVoices() {
+  const sel = $("tts-voice-select");
+  if (!sel || !window.awaaz.listVoices) return;
+  try {
+    const voices = await window.awaaz.listVoices();
+    if (!Array.isArray(voices) || !voices.length) return;
+    sel.innerHTML = "";
+    for (const v of voices) {
+      const opt = document.createElement("option");
+      opt.value = v.id;
+      opt.textContent = v.label;
+      sel.appendChild(opt);
+    }
+    sel.value = currentConfig?.ttsVoice || "Aoede";
+  } catch {}
+}
+
 async function init() {
   providerList = await window.awaaz.listProviders();
   populateProviders();
   currentConfig = await window.awaaz.getConfig();
   await populateLanguages();
+  await populateVoices();
   workflowList = await window.awaaz.listWorkflows();
   renderRegionPill(await window.awaaz.getRegion());
   $("provider-select").value = currentConfig.provider;
@@ -587,6 +608,7 @@ $("save-voice-btn").addEventListener("click", async () => {
     voiceRepliesEnabled: $("tts-toggle").checked,
     doubleSpaceEnabled: $("double-space-toggle").checked,
     customWakePhrase: $("wake-phrase-input").value.trim() || "Hey SkyMate",
+    ttsVoice: $("tts-voice-select").value || "Aoede",
     ttsRate: Number($("tts-rate-slider").value),
     micDeviceId: $("mic-device-select").value || "",
     language: $("lang-select").value,
@@ -595,6 +617,51 @@ $("save-voice-btn").addEventListener("click", async () => {
   $("wake-status").textContent = currentConfig.wakeWordEnabled
     ? 'Wake word: Starting “Hey SkyMate”...'
     : "Wake word: Off";
+});
+
+$("save-gmail-btn")?.addEventListener("click", async () => {
+  try {
+    const gmailUser = $("gmail-user-input").value.trim();
+    const gmailAppPassword = $("gmail-pass-input").value.trim();
+    currentConfig = await window.awaaz.saveConfig({ gmailUser, gmailAppPassword });
+    $("gmail-pass-input").value = "";
+    updateHeaderAndHero();
+    $("gmail-msg").textContent = currentConfig.gmailSmtpReady
+      ? "Gmail SMTP save ho gaya — ab approve karne par email direct background mein send hogi!"
+      : "Gmail address save ho gaya (direct send ke liye 16-letter App Password bhi daalein).";
+  } catch (err) {
+    $("gmail-msg").textContent = `Error: ${err.message}`;
+  }
+});
+
+$("clear-gmail-btn")?.addEventListener("click", async () => {
+  currentConfig = await window.awaaz.saveConfig({ clearGmail: true });
+  $("gmail-user-input").value = "";
+  $("gmail-pass-input").value = "";
+  updateHeaderAndHero();
+  $("gmail-msg").textContent = "Gmail SMTP hata diya gaya (Compose fallback active).";
+});
+
+// Native neural female/girl voice audio playback (barge-in cancelable!)
+let currentTtsAudio = null;
+window.awaaz.onStopTtsAudio?.(() => {
+  if (currentTtsAudio) {
+    try { currentTtsAudio.pause(); currentTtsAudio.currentTime = 0; } catch {}
+    currentTtsAudio = null;
+  }
+});
+window.awaaz.onPlayTtsAudio?.(({ base64, mimeType }) => {
+  if (!base64) return;
+  if (currentTtsAudio) {
+    try { currentTtsAudio.pause(); currentTtsAudio.currentTime = 0; } catch {}
+    currentTtsAudio = null;
+  }
+  try {
+    const audio = new Audio(`data:${mimeType || "audio/wav"};base64,${base64}`);
+    currentTtsAudio = audio;
+    audio.onended = () => { if (currentTtsAudio === audio) currentTtsAudio = null; };
+    audio.play().catch(() => {});
+  } catch {}
 });
 
 // Clear conversation memory

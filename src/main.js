@@ -45,6 +45,11 @@ const {
   isDraftRevisionCommand,
   runAgentLoop,
 } = require("./agent");
+const { FEMALE_VOICES, synthesizeFemaleVoice, cleanSpeechText } = require("./tts");
+const { sendSmtpEmail } = require("./email");
+const { createBrowserAgent } = require("./browser-agent");
+const browserAgent = createBrowserAgent();
+let ttsPlaySeq = 0;
 const { createBrainMemory } = require("./brain-memory");
 const { createReminderManager } = require("./reminders");
 const { checkForUpdates } = require("./updates");
@@ -752,6 +757,10 @@ function cleanTextForSpeech(text) {
 }
 
 function stopSpeaking() {
+  ttsPlaySeq += 1;
+  if (dashboardWin && !dashboardWin.isDestroyed()) {
+    dashboardWin.webContents.send("stop-tts-audio");
+  }
   if (process.platform === "win32" && typeof win.stopSpeakingFast === "function") {
     win.stopSpeakingFast().catch(() => {});
   }
@@ -761,14 +770,8 @@ function stopSpeaking() {
   }
 }
 
-function speakReply(text) {
-  if (process.platform !== "win32") return;
-  if (!configStore?.getPublic?.().voiceRepliesEnabled) return;
-  const clean = cleanTextForSpeech(text);
-  if (!clean) return;
-  stopSpeaking();
-  const rate = configStore?.getPublic?.().ttsRate ?? 1;
-  // Fast warm-daemon async TTS (~20ms start vs ~1500ms cold PowerShell spawn!)
+function speakOfflineFemale(clean, rate) {
+  if (process.platform !== "win32" || !clean) return;
   if (typeof win.speakAsync === "function") {
     win.speakAsync(clean, rate).then((ok) => {
       if (!ok) {
@@ -792,6 +795,37 @@ function speakReply(text) {
   speakProc.on("exit", () => { speakProc = null; });
 }
 
+function speakReply(text) {
+  const cfg = configStore?.getPublic?.();
+  if (!cfg?.voiceRepliesEnabled) return;
+  const clean = cleanSpeechText(text, 200);
+  if (!clean) return;
+  stopSpeaking();
+  const mySeq = ttsPlaySeq;
+  const rate = cfg.ttsRate ?? 1;
+  const voice = cfg.ttsVoice || "Aoede";
+  const geminiKey = configStore.getApiKey("gemini");
+
+  // Prefer natural neural woman/girl voice (Aoede/Leda/Kore/Zephyr) via Gemini TTS!
+  if (voice !== "windows_female" && geminiKey && dashboardWin && !dashboardWin.isDestroyed()) {
+    synthesizeFemaleVoice({ apiKey: geminiKey, text: clean, voiceName: voice })
+      .then((res) => {
+        if (mySeq !== ttsPlaySeq) return; // User interrupted or stopped!
+        if (res?.ok && res.base64 && dashboardWin && !dashboardWin.isDestroyed()) {
+          dashboardWin.webContents.send("play-tts-audio", { base64: res.base64, mimeType: res.mimeType });
+        } else {
+          speakOfflineFemale(clean, rate);
+        }
+      })
+      .catch(() => {
+        if (mySeq === ttsPlaySeq) speakOfflineFemale(clean, rate);
+      });
+    return;
+  }
+  // Fallback: offline Microsoft Zira Desktop (Female)
+  speakOfflineFemale(clean, rate);
+}
+
 function stopTask(silent = false) {
   revisionGuard.invalidate();
   unregisterStopKey();
@@ -810,7 +844,7 @@ function stopTask(silent = false) {
 }
 
 async function executeAgentTool(action, args, sessionCfg, signal) {
-  const blockedInGuide = new Set(["write_file", "open_url", "play_youtube", "open_app", "run_shell", "clipboard_write"]);
+  const blockedInGuide = new Set(["write_file", "open_url", "play_youtube", "open_app", "run_shell", "clipboard_write", "browser_click", "browser_fill"]);
   if (sessionCfg.guideOnly && blockedInGuide.has(action)) {
     return { ok: false, error: `Guide-only mode blocked tool "${action}".` };
   }
@@ -853,6 +887,14 @@ async function executeAgentTool(action, args, sessionCfg, signal) {
     }
     case "list_drafts":
       return { ok: true, drafts: memory.listDrafts(10) };
+    case "browser_open":
+      return await browserAgent.openUrl(args.url || "");
+    case "browser_snapshot":
+      return await browserAgent.snapshot();
+    case "browser_click":
+      return await browserAgent.click(args || {});
+    case "browser_fill":
+      return await browserAgent.fill(args || {});
     case "open_url": {
       if (!/^https?:\/\//i.test(String(args.url || ""))) return { ok: false, error: "Only http/https URLs allowed." };
       await executeAction({ type: "open_url", url: args.url });
@@ -1022,14 +1064,30 @@ async function runCommand(rawInput, preRoutedPlan = null) {
           unregisterStopKey();
           return { ok: false, message: "Cancelled" };
         }
-        const composeUrl = buildGmailComposeUrl(pendingDraft);
-        await win.openUrl(composeUrl);
-        memory.resolvePendingDraft("approved_opened");
-        const msg = `Approved! Gmail compose (${pendingDraft.to || "add recipient"}) pre-filled khol diya hai — final Send button click kar dein.`;
+        const gmailCfg = configStore.getGmailConfig();
+        let msg = "";
+        if (gmailCfg.ready && pendingDraft.to) {
+          setStatus("working", `Email bhej rahi hoon: ${pendingDraft.to}...`);
+          await sendSmtpEmail({
+            user: gmailCfg.user,
+            pass: gmailCfg.pass,
+            to: pendingDraft.to,
+            subject: pendingDraft.subject,
+            body: pendingDraft.body,
+          });
+          memory.resolvePendingDraft("sent");
+          msg = `Email ${pendingDraft.to} ko direct background mein send ho gayi!`;
+          speakReply(`Email ${pendingDraft.to} ko send ho gayi.`);
+        } else {
+          const composeUrl = buildGmailComposeUrl(pendingDraft);
+          await win.openUrl(composeUrl);
+          memory.resolvePendingDraft("approved_opened");
+          msg = `Approved! Gmail compose (${pendingDraft.to || "add recipient"}) pre-filled khol diya hai. (Direct auto-send ke liye Connections mein Gmail App Password add karein.)`;
+          speakReply("Gmail compose khol diya hai, Send click kar dein.");
+        }
         addLog("assistant", msg);
         emit("reply", { text: msg, kind: "done" });
         setStatus("done", msg);
-        speakReply("Gmail compose khol diya hai, Send click kar dein.");
         memory.record({ command: redactSensitive(input), reply: msg });
         isRunning = false;
         currentTaskAbort = null;
@@ -1664,6 +1722,7 @@ app.whenReady().then(() => {
   ipcMain.handle("get-config", () => configStore.getPublic());
   ipcMain.handle("list-providers", () => listPublicProviders());
   ipcMain.handle("list-languages", () => listLanguages());
+  ipcMain.handle("list-voices", () => FEMALE_VOICES);
   ipcMain.handle("open-coach", () => openCoachWindow());
   ipcMain.handle("open-setup", () => openSetupWindow());
   ipcMain.handle("toggle-island", () => toggleIsland());
@@ -1894,6 +1953,7 @@ app.on("will-quit", () => {
   stopSpeaking();
   reminders.clearAll();
   win.shutdown?.();
+  browserAgent.close?.();
   if (liveSession) liveSession.stop();
   hideNumberOverlay();
   closeRegionSelector();
