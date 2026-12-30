@@ -6,6 +6,7 @@ const path = require("node:path");
 const { providerIds, defaultModels, validateApiKeyFormat } = require("./providers");
 const { defaultExcludedApps, normalizeExcludedApps } = require("./session-policy");
 const { defaultWorkflows, normalizeWorkflow } = require("./workflows");
+const { coreCodes, languageCode } = require("./languages");
 
 const defaultTasks = [
   { id: "study", name: "Study Mode", command: "Notepad kholo aur YouTube pe lofi music search karo" },
@@ -145,8 +146,9 @@ function createConfigStore(userDataDir, safeStorage) {
     if (input.excludedApps !== undefined) {
       cfg.excludedApps = normalizeExcludedApps(input.excludedApps);
     }
-    if (input.language && ["hinglish", "roman_urdu", "english", "hindi"].includes(input.language)) {
-      cfg.language = input.language;
+    if (input.language) {
+      const normalized = languageCode(input.language);
+      if (coreCodes.includes(normalized)) cfg.language = input.language === "english" ? "en" : input.language === "hindi" ? "hi" : normalized;
     }
     if (input.theme && ["dark", "light", "auto"].includes(input.theme)) {
       cfg.theme = input.theme;

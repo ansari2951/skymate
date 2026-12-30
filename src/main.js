@@ -23,7 +23,8 @@ const { spawn } = require("node:child_process");
 const { understandIntent, isConversationalFollowUp } = require("./brain");
 const { needsApproval, validateAiAction, validateRouterStep } = require("./guard");
 const { createConfigStore } = require("./config");
-const { planNextAction, testConnection, askChat, transcribeAudioWithGemini, routeCommandDetailed } = require("./ai");
+const { planNextAction, testConnection, askChat, transcribeAudioWithGemini, voiceToCommandWithGemini, routeCommandDetailed } = require("./ai");
+const { listLanguages } = require("./languages");
 const { createBrainMemory } = require("./brain-memory");
 const { createReminderManager } = require("./reminders");
 const { checkForUpdates } = require("./updates");
@@ -675,7 +676,21 @@ async function executeAction(action) {
   }
 }
 
+function cleanTextForSpeech(text) {
+  return String(text || "")
+    .replace(/```[\s\S]*?```/g, " ")
+    .replace(/`([^`]+)`/g, "$1")
+    .replace(/https?:\/\/\S+/g, "")
+    .replace(/[*_#>|]+/g, " ")
+    .replace(/\s+/g, " ")
+    .trim()
+    .slice(0, 160);
+}
+
 function stopSpeaking() {
+  if (process.platform === "win32" && typeof win.stopSpeakingFast === "function") {
+    win.stopSpeakingFast().catch(() => {});
+  }
   if (speakProc) {
     try { speakProc.kill(); } catch {}
     speakProc = null;
@@ -685,11 +700,26 @@ function stopSpeaking() {
 function speakReply(text) {
   if (process.platform !== "win32") return;
   if (!configStore?.getPublic?.().voiceRepliesEnabled) return;
-  const clean = String(text || "").replace(/\s+/g, " ").trim().slice(0, 220);
+  const clean = cleanTextForSpeech(text);
   if (!clean) return;
   stopSpeaking();
-  const scriptPath = path.join(__dirname, "..", "scripts", "speak.ps1");
   const rate = configStore?.getPublic?.().ttsRate ?? 1;
+  // Fast warm-daemon async TTS (~20ms start vs ~1500ms cold PowerShell spawn!)
+  if (typeof win.speakAsync === "function") {
+    win.speakAsync(clean, rate).then((ok) => {
+      if (!ok) {
+        const scriptPath = path.join(__dirname, "..", "scripts", "speak.ps1");
+        speakProc = spawn(
+          "powershell.exe",
+          ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath, "-Text", clean, "-Rate", String(rate)],
+          { windowsHide: true }
+        );
+        speakProc.on("exit", () => { speakProc = null; });
+      }
+    }).catch(() => {});
+    return;
+  }
+  const scriptPath = path.join(__dirname, "..", "scripts", "speak.ps1");
   speakProc = spawn(
     "powershell.exe",
     ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath, "-Text", clean, "-Rate", String(rate)],
@@ -715,7 +745,7 @@ function stopTask(silent = false) {
   }
 }
 
-async function runCommand(rawInput) {
+async function runCommand(rawInput, preRoutedPlan = null) {
   const input = String(rawInput || "").trim();
   if (!input) return { ok: false, message: "Empty command" };
 
@@ -781,37 +811,40 @@ async function runCommand(rawInput) {
       localActions = [{ type: "ai_chat", prompt: resolvedInput, label: "Pichli baat ke hisaab se jawab taiyar kar raha hoon..." }];
     }
 
-    // 1b. If offline Brain didn't match, run context-aware Gemini Smart Router v3.0 BEFORE taking a screenshot!
+    // 1b. If offline Brain didn't match, use pre-routed single-call voice plan OR run Smart Router v3.1!
     if (!localActions || localActions.length === 0) {
       const cfg = configStore.getPublic();
       const providerInfo = getProvider(cfg.provider);
       const apiKey = configStore.getApiKey(cfg.provider);
-      if (!providerInfo.requiresKey || apiKey) {
-        setStatus("working", "Brain soch raha hoon...");
+      if (preRoutedPlan || !providerInfo.requiresKey || apiKey) {
+        if (!preRoutedPlan) setStatus("working", "Soch raha hoon...");
         try {
-          const snap = memory.buildContextSnapshot();
-          let activeWindow = "";
-          if (process.platform === "win32" && typeof win.getActiveWindowTitle === "function") {
-            try { activeWindow = await win.getActiveWindowTitle(); } catch {}
+          let planRes = preRoutedPlan;
+          if (!planRes) {
+            const snap = memory.buildContextSnapshot();
+            let activeWindow = "";
+            if (process.platform === "win32" && typeof win.getActiveWindowTitle === "function") {
+              try { activeWindow = await win.getActiveWindowTitle(); } catch {}
+            }
+            const clipText = (() => { try { return clipboard.readText().trim(); } catch { return ""; } })();
+            planRes = await routeCommandDetailed({
+              provider: cfg.provider,
+              apiKey,
+              model: cfg.models[cfg.provider],
+              customBaseUrl: cfg.customBaseUrl,
+              command: resolvedInput,
+              history: snap.recentHistory,
+              memoryFacts: snap.facts,
+              aliases: snap.aliases,
+              workflows: savedWorkflows,
+              activeWindow,
+              clipboardInfo: { hasText: Boolean(clipText), length: clipText.length },
+              localTime: snap.localTime,
+              lastReply: snap.lastReply,
+              language: cfg.language,
+              signal,
+            });
           }
-          const clipText = (() => { try { return clipboard.readText().trim(); } catch { return ""; } })();
-          const planRes = await routeCommandDetailed({
-            provider: cfg.provider,
-            apiKey,
-            model: cfg.models[cfg.provider],
-            customBaseUrl: cfg.customBaseUrl,
-            command: resolvedInput,
-            history: snap.recentHistory,
-            memoryFacts: snap.facts,
-            aliases: snap.aliases,
-            workflows: savedWorkflows,
-            activeWindow,
-            clipboardInfo: { hasText: Boolean(clipText), length: clipText.length },
-            localTime: snap.localTime,
-            lastReply: snap.lastReply,
-            language: cfg.language,
-            signal,
-          });
           if (signal.aborted || !revisionGuard.isCurrent(myRevision)) {
             return { ok: false, message: "Cancelled" };
           }
@@ -1323,6 +1356,7 @@ app.whenReady().then(() => {
 
   ipcMain.handle("get-config", () => configStore.getPublic());
   ipcMain.handle("list-providers", () => listPublicProviders());
+  ipcMain.handle("list-languages", () => listLanguages());
   ipcMain.handle("open-coach", () => openCoachWindow());
   ipcMain.handle("open-setup", () => openSetupWindow());
   ipcMain.handle("toggle-island", () => toggleIsland());
@@ -1471,6 +1505,49 @@ app.whenReady().then(() => {
   ipcMain.handle("stop-dictation", () => {
     stopDictation();
     return { ok: true };
+  });
+  ipcMain.handle("run-voice-command", async (_e, wavBase64) => {
+    const cfg = configStore.getPublic();
+    const apiKey = configStore.getApiKey("gemini");
+    if (!apiKey) return { ok: false, error: "no_gemini_key" };
+    stopSpeaking();
+    const resumeWake = Boolean(wakeProc);
+    if (resumeWake) stopWakeWord();
+    setStatus("working", "Samajh raha hoon...");
+    try {
+      const model = cfg.models?.gemini || "gemini-3.5-flash-lite";
+      const snap = memory.buildContextSnapshot();
+      let activeWindow = "";
+      if (process.platform === "win32" && typeof win.getActiveWindowTitle === "function") {
+        try { activeWindow = await win.getActiveWindowTitle(); } catch {}
+      }
+      const clipText = (() => { try { return clipboard.readText().trim(); } catch { return ""; } })();
+      const planRes = await voiceToCommandWithGemini({
+        apiKey,
+        model,
+        wavBase64,
+        language: cfg.language,
+        history: snap.recentHistory,
+        memoryFacts: snap.facts,
+        aliases: snap.aliases,
+        workflows: cfg.workflows || defaultWorkflows,
+        activeWindow,
+        clipboardInfo: { hasText: Boolean(clipText), length: clipText.length },
+        localTime: snap.localTime,
+        lastReply: snap.lastReply,
+      });
+      if (!planRes.transcript || planRes.intent === "silent") {
+        setStatus("idle", "Kuch sunai nahi diya — dobara bolo.");
+        return { ok: false, error: "silent" };
+      }
+      await runCommand(planRes.transcript, planRes);
+      return { ok: true, transcript: planRes.transcript, intent: planRes.intent };
+    } catch (err) {
+      setStatus("error", err.message);
+      return { ok: false, error: err.message };
+    } finally {
+      if (resumeWake && configStore?.getPublic?.().wakeWordEnabled) startWakeWord();
+    }
   });
   ipcMain.handle("transcribe-audio", async (_e, wavBase64) => {
     const cfg = configStore.getPublic();

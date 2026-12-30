@@ -4,7 +4,8 @@ const assert = require("node:assert/strict");
 const { parseCommand } = require("../src/commands");
 const { romanize } = require("../src/hinglish");
 const { classifyRisk, needsApproval, validateAiAction, validateRouterStep } = require("../src/guard");
-const { extractJson } = require("../src/ai");
+const { extractJson, dedupeTranscript } = require("../src/ai");
+const { listLanguages, languageCode, languageInstructions, isLatinIndic } = require("../src/languages");
 const { createContextMemory } = require("../src/context-memory");
 const { createBrainMemory } = require("../src/brain-memory");
 const { compareVersions, checkForUpdates } = require("../src/updates");
@@ -490,4 +491,34 @@ test("brain v3.0 persistent memory, teachable aliases, math, follow-ups, and rou
   const fp3 = frameFingerprint("B".repeat(400));
   assert.equal(didFrameChange(fp1, fp2), false);
   assert.equal(didFrameChange(fp1, fp3), true);
+});
+
+test("v3.1.0 multi-language catalog (80+), anti-loop deduper, and clean language routing", () => {
+  const langs = listLanguages();
+  assert.ok(langs.length >= 80, `expected 80+ languages, got ${langs.length}`);
+  assert.equal(langs[0].id, "auto");
+  assert.equal(languageCode("english"), "en");
+  assert.equal(languageCode("hindi"), "hi");
+  assert.equal(languageCode("roman_urdu"), "roman_urdu");
+  assert.equal(languageCode("pa-Arab"), "pa-Arab");
+  assert.equal(languageCode("invalid-lang"), "auto");
+
+  assert.equal(isLatinIndic("roman_urdu"), true);
+  assert.equal(isLatinIndic("hinglish"), true);
+  assert.equal(isLatinIndic("ur"), false);
+  assert.equal(isLatinIndic("ar"), false);
+  assert.match(languageInstructions("roman_urdu", { short: true }), /Roman Urdu/i);
+  assert.match(languageInstructions("auto", { short: true }), /EXACT SAME language/i);
+  assert.match(languageInstructions("fr", { short: true }), /French/i);
+
+  // Dedupe hallucinated audio loops from trailing silence
+  assert.equal(
+    dedupeTranscript("Roman Urdu mein baat karo yaar Roman Urdu mein Roman Urdu mein"),
+    "Roman Urdu mein baat karo yaar"
+  );
+  assert.equal(
+    dedupeTranscript("Chrome kholo kholo kholo kholo"),
+    "Chrome kholo"
+  );
+  assert.equal(dedupeTranscript("Open Chrome and search YouTube"), "Open Chrome and search YouTube");
 });

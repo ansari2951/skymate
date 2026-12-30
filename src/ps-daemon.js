@@ -23,6 +23,7 @@ function createPsDaemon() {
         ["-NoProfile", "-ExecutionPolicy", "Bypass", "-File", scriptPath],
         { windowsHide: true, stdio: ["pipe", "pipe", "ignore"] }
       );
+      proc.stdout.setEncoding("utf8");
 
       const readyTimer = setTimeout(() => {
         if (!ready) resolve(false);

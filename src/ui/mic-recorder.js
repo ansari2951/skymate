@@ -1,6 +1,8 @@
-// Studio-grade 16kHz mono PCM WAV recorder for SkyMate renderer windows.
-// Fixes quiet laptop mics (auto-gain boost) and stereo headsets (picks active channel).
-// Works 100% natively in Electron without broken webkitSpeechRecognition.
+// Studio-grade 16kHz mono PCM WAV recorder with Smart VAD Silence Auto-Stop & Silence Trimming.
+// Fixes:
+//  - 7-second blind wait after speaking (auto-stops ~1.1s after user stops talking!)
+//  - trailing-silence word-loop hallucinations (trims dead air before upload!)
+//  - quiet laptop mics (auto-gain boost) and stereo headsets (picks stronger channel)
 (function () {
   function encodeWav(float32Samples, sampleRate) {
     const buffer = new ArrayBuffer(44 + float32Samples.length * 2);
@@ -46,7 +48,14 @@
     let active = false;
     let autoTimer = null;
 
-    async function start({ maxMs = 7000, deviceId = "", onAutoStop, onLevel } = {}) {
+    async function start({
+      maxMs = 9500,
+      silenceStopMs = 1050,
+      noSpeechStopMs = 4500,
+      deviceId = "",
+      onAutoStop,
+      onLevel,
+    } = {}) {
       if (active) return;
       const audioConstraint = {
         echoCancellation: true,
@@ -58,7 +67,6 @@
       try {
         stream = await navigator.mediaDevices.getUserMedia({ audio: audioConstraint });
       } catch {
-        // Fallback to default device if selected mic was unplugged
         stream = await navigator.mediaDevices.getUserMedia({
           audio: { echoCancellation: true, noiseSuppression: true, autoGainControl: true },
         });
@@ -71,9 +79,15 @@
       source = ctx.createMediaStreamSource(stream);
       processor = ctx.createScriptProcessor(4096, 2, 1);
       zeroGain = ctx.createGain();
-      zeroGain.gain.value = 0; // Prevent speaker feedback while keeping graph alive
+      zeroGain.gain.value = 0;
       chunks = [];
       active = true;
+
+      const startedAt = Date.now();
+      let noiseFloor = 0.004;
+      let speechStarted = false;
+      let lastSpeechAt = 0;
+      let vadStopping = false;
 
       processor.onaudioprocess = (e) => {
         if (!active) return;
@@ -81,10 +95,11 @@
         const len = e.inputBuffer.length;
         const mono = new Float32Array(len);
         let framePeak = 0;
+        let energySum = 0;
+
         if (nCh >= 2) {
           const left = e.inputBuffer.getChannelData(0);
           const right = e.inputBuffer.getChannelData(1);
-          // Pick whichever channel carries stronger signal (fixes L-only/R-only headsets)
           let lp = 0;
           let rp = 0;
           for (let i = 0; i < len; i++) {
@@ -95,21 +110,52 @@
           }
           const srcCh = rp > lp * 1.4 ? right : left;
           for (let i = 0; i < len; i++) {
-            mono[i] = srcCh[i];
-            const a = Math.abs(srcCh[i]);
+            const v = srcCh[i];
+            mono[i] = v;
+            const a = Math.abs(v);
             if (a > framePeak) framePeak = a;
+            energySum += v * v;
           }
         } else {
           const left = e.inputBuffer.getChannelData(0);
           mono.set(left);
           for (let i = 0; i < len; i++) {
-            const a = Math.abs(left[i]);
+            const v = left[i];
+            const a = Math.abs(v);
             if (a > framePeak) framePeak = a;
+            energySum += v * v;
           }
         }
+
+        const rms = Math.sqrt(energySum / Math.max(1, len));
         chunks.push(mono);
+
+        const now = Date.now();
+        const elapsed = now - startedAt;
+
+        // Calibrate room noise floor during first ~300ms
+        if (!speechStarted && elapsed < 350) {
+          noiseFloor = Math.max(0.002, noiseFloor * 0.65 + rms * 0.35);
+        }
+        const speechThreshold = Math.max(0.012, noiseFloor * 2.8);
+        if (rms >= speechThreshold || framePeak >= speechThreshold * 2.6) {
+          speechStarted = true;
+          lastSpeechAt = now;
+        }
+
         if (onLevel) {
-          onLevel(Math.min(100, Math.round(framePeak * 220)));
+          onLevel(Math.min(100, Math.round(framePeak * 220)), speechStarted);
+        }
+
+        // Smart VAD auto-stop so user doesn't wait 7 seconds after speaking!
+        if (!vadStopping && onAutoStop) {
+          if (speechStarted && elapsed > 600 && now - lastSpeechAt >= silenceStopMs) {
+            vadStopping = true;
+            setTimeout(() => { if (active) onAutoStop(); }, 0);
+          } else if (!speechStarted && noSpeechStopMs > 0 && elapsed >= noSpeechStopMs) {
+            vadStopping = true;
+            setTimeout(() => { if (active) onAutoStop(); }, 0);
+          }
         }
       };
 
@@ -157,17 +203,29 @@
         if (a > peak) peak = a;
       }
 
-      if (peak < 0.0005) return { silent: true, wavBase64: "", peak };
+      if (peak < 0.0008) return { silent: true, wavBase64: "", peak };
+
+      // Trim dead leading/trailing silence (keeps 160ms padding so words never clip!)
+      const trimThresh = Math.max(0.004, peak * 0.06);
+      const pad = Math.floor(16000 * 0.16);
+      let startIdx = 0;
+      let endIdx = outLen - 1;
+      while (startIdx < outLen && Math.abs(downsampled[startIdx]) < trimThresh) startIdx++;
+      while (endIdx > startIdx && Math.abs(downsampled[endIdx]) < trimThresh) endIdx--;
+      startIdx = Math.max(0, startIdx - pad);
+      endIdx = Math.min(outLen - 1, endIdx + pad);
+
+      const trimmed = downsampled.subarray(startIdx, endIdx + 1);
+      if (trimmed.length < 16000 * 0.18) return { silent: true, wavBase64: "", peak };
 
       // Auto-gain normalize quiet mics (up to 14x boost capped safely at 0.78 peak)
-      if (peak < 0.75) {
-        const gain = Math.min(14, 0.75 / peak);
-        for (let i = 0; i < outLen; i++) {
-          downsampled[i] = Math.max(-0.98, Math.min(0.98, downsampled[i] * gain));
-        }
+      const out = new Float32Array(trimmed.length);
+      const gain = peak < 0.75 ? Math.min(14, 0.75 / peak) : 1;
+      for (let i = 0; i < trimmed.length; i++) {
+        out[i] = Math.max(-0.98, Math.min(0.98, trimmed[i] * gain));
       }
 
-      return { silent: false, wavBase64: encodeWav(downsampled, 16000), peak };
+      return { silent: false, wavBase64: encodeWav(out, 16000), peak, durationMs: Math.round((out.length / 16000) * 1000) };
     }
 
     return {

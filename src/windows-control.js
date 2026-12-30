@@ -301,6 +301,11 @@ async function waitForWindow(target, timeoutMs = 3500) {
 async function getActiveWindowTitle() {
   if (process.platform !== "win32") return "";
   try {
+    return String(await daemon.call("fgtitle", {}, 1500) || "").trim();
+  } catch {
+    // Cold fallback if daemon isn't ready yet
+  }
+  try {
     return await runPowerShell(`
 Add-Type -TypeDefinition @"
 using System;
@@ -321,6 +326,26 @@ $sb.ToString()
   }
 }
 
+async function speakAsync(text, rate = 1) {
+  if (process.platform !== "win32" || !text) return false;
+  try {
+    await daemon.call("speak", { text: String(text), rate: Number(rate) || 1 }, 2000);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+async function stopSpeakingFast() {
+  if (process.platform !== "win32") return false;
+  try {
+    await daemon.call("stopspeak", {}, 1500);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 module.exports = {
   openApp,
   openUrl,
@@ -338,6 +363,8 @@ module.exports = {
   lockScreen,
   waitForWindow,
   getActiveWindowTitle,
+  speakAsync,
+  stopSpeakingFast,
   warmup,
   shutdown,
 };

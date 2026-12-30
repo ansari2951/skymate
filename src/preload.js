@@ -3,6 +3,7 @@ const { contextBridge, ipcRenderer } = require("electron");
 contextBridge.exposeInMainWorld("awaaz", {
   getConfig: () => ipcRenderer.invoke("get-config"),
   listProviders: () => ipcRenderer.invoke("list-providers"),
+  listLanguages: () => ipcRenderer.invoke("list-languages"),
   openCoach: () => ipcRenderer.invoke("open-coach"),
   openSetup: () => ipcRenderer.invoke("open-setup"),
   toggleIsland: () => ipcRenderer.invoke("toggle-island"),
@@ -29,6 +30,7 @@ contextBridge.exposeInMainWorld("awaaz", {
   dictateOnce: () => ipcRenderer.invoke("dictate-once"),
   stopDictation: () => ipcRenderer.invoke("stop-dictation"),
   transcribeAudio: (wavBase64) => ipcRenderer.invoke("transcribe-audio", wavBase64),
+  runVoiceCommand: (wavBase64) => ipcRenderer.invoke("run-voice-command", wavBase64),
   hideBar: () => ipcRenderer.invoke("hide-bar"),
   openDashboard: () => ipcRenderer.invoke("open-dashboard"),
   onLog: (cb) => ipcRenderer.on("log", (_e, entry) => cb(entry)),

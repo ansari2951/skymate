@@ -38,7 +38,7 @@ async function finishBarWav() {
   if (!wavRecorder?.active) return;
   micActive = false;
   micBtn.classList.remove("listening");
-  input.placeholder = "Awaaz samajh raha hoon...";
+  input.placeholder = "Soch raha hoon...";
   try {
     const rec = await wavRecorder.stop();
     if (!rec || rec.silent) {
@@ -46,13 +46,16 @@ async function finishBarWav() {
       input.placeholder = "Kuch sunai nahi diya...";
       return;
     }
-    const res = await window.awaaz.transcribeAudio(rec.wavBase64);
+    const res = await window.awaaz.runVoiceCommand(rec.wavBase64);
     wave.classList.remove("active");
-    if (res?.ok && res.text) {
-      input.placeholder = res.text;
-      await window.awaaz.runCommand(res.text);
+    if (res?.ok && res.transcript) {
+      input.placeholder = res.transcript;
+    } else if (res?.error === "silent") {
+      input.placeholder = "Kuch sunai nahi diya...";
+    } else if (res?.error && res.error !== "no_gemini_key") {
+      input.placeholder = res.error;
     } else {
-      input.placeholder = res?.error || "Hey SkyMate, Chrome kholo...";
+      input.placeholder = "Hey SkyMate, Chrome kholo...";
     }
   } catch (err) {
     wave.classList.remove("active");
@@ -78,13 +81,15 @@ micBtn.addEventListener("click", async () => {
       micActive = true;
       micBtn.classList.add("listening");
       wave.classList.add("active");
-      input.placeholder = "Sun raha hoon... Dobara click karo jab bol lo";
+      input.placeholder = "Sun raha hoon... (Auto-stop on silence)";
       await wavRecorder.start({
-        maxMs: 6500,
+        maxMs: 9500,
+        silenceStopMs: 1050,
+        noSpeechStopMs: 4500,
         deviceId: micDeviceId,
         onAutoStop: () => finishBarWav(),
-        onLevel: (lvl) => {
-          input.placeholder = `Sun raha hoon... (${lvl}%)`;
+        onLevel: (lvl, heard) => {
+          input.placeholder = heard ? `Sun raha hoon... (${lvl}%)` : `Bolna shuru karein... (${lvl}%)`;
         },
       });
       return;

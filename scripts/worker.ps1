@@ -3,6 +3,8 @@
 # execute in ~5-15ms instead of spawning powershell.exe (~600-1200ms) every time.
 
 $ErrorActionPreference = "Continue"
+[Console]::InputEncoding = [System.Text.Encoding]::UTF8
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 
 Add-Type -AssemblyName System.Windows.Forms
 Add-Type -TypeDefinition @"
@@ -16,8 +18,20 @@ public static class SkyWin32 {
   [DllImport("user32.dll")] public static extern bool SetForegroundWindow(IntPtr hWnd);
   [DllImport("user32.dll")] public static extern bool MoveWindow(IntPtr hWnd, int X, int Y, int nWidth, int nHeight, bool bRepaint);
   [DllImport("user32.dll")] public static extern bool PostMessage(IntPtr hWnd, uint Msg, IntPtr wParam, IntPtr lParam);
+  [DllImport("user32.dll")] public static extern IntPtr GetForegroundWindow();
+  [DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern int GetWindowText(IntPtr hWnd, System.Text.StringBuilder text, int count);
 }
 "@
+
+$script:synth = $null
+function Ensure-Synth {
+    if ($null -eq $script:synth) {
+        Add-Type -AssemblyName System.Speech
+        $script:synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
+        $script:synth.Volume = 92
+    }
+    return $script:synth
+}
 
 function Reply([int]$id, [bool]$ok, [string]$data = "", [string]$err = "") {
     $obj = [PSCustomObject]@{ id = $id; ok = $ok; data = $data; error = $err }
@@ -86,6 +100,31 @@ while ($null -ne ($line = [Console]::In.ReadLine())) {
             }
             "desktop" {
                 (New-Object -ComObject Shell.Application).ToggleDesktop()
+                Reply $id $true "ok"
+            }
+            "fgtitle" {
+                $h = [SkyWin32]::GetForegroundWindow()
+                $sb = New-Object System.Text.StringBuilder 256
+                [void][SkyWin32]::GetWindowText($h, $sb, 256)
+                Reply $id $true $sb.ToString()
+            }
+            "speak" {
+                $text = [string]$req.text
+                $rate = if ($null -ne $req.rate) { [int]$req.rate } else { 1 }
+                if ($rate -lt -5) { $rate = -5 }
+                if ($rate -gt 5) { $rate = 5 }
+                if ($text) {
+                    $s = Ensure-Synth
+                    $s.SpeakAsyncCancelAll()
+                    $s.Rate = $rate
+                    [void]$s.SpeakAsync($text)
+                }
+                Reply $id $true "ok"
+            }
+            "stopspeak" {
+                if ($null -ne $script:synth) {
+                    $script:synth.SpeakAsyncCancelAll()
+                }
                 Reply $id $true "ok"
             }
             "waitwin" {

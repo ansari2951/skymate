@@ -62,7 +62,9 @@ function updateHeaderAndHero() {
   $("wake-phrase-input").value = currentConfig.customWakePhrase || "Hey SkyMate";
   $("tts-rate-slider").value = currentConfig.ttsRate ?? 1;
   $("tts-rate-val").textContent = String(currentConfig.ttsRate ?? 1);
-  $("lang-select").value = currentConfig.language || "hinglish";
+  const langLegacy = { english: "en", hindi: "hi", urdu: "ur" };
+  $("lang-select").value = langLegacy[currentConfig.language] || currentConfig.language || "roman_urdu";
+  if (!$("lang-select").value) $("lang-select").value = "roman_urdu";
   $("wake-quick-btn").textContent = currentConfig.wakeWordEnabled
     ? '“Hey SkyMate” active'
     : 'Enable “Hey SkyMate”';
@@ -272,10 +274,33 @@ async function populateMicDevices() {
   } catch {}
 }
 
+async function populateLanguages() {
+  const sel = $("lang-select");
+  if (!sel || !window.awaaz.listLanguages) return;
+  try {
+    const langs = await window.awaaz.listLanguages();
+    if (!Array.isArray(langs) || !langs.length) return;
+    sel.innerHTML = "";
+    for (const l of langs) {
+      const opt = document.createElement("option");
+      opt.value = l.id;
+      opt.textContent = l.label;
+      sel.appendChild(opt);
+    }
+    if (currentConfig?.language) {
+      // Map legacy saved ids ("english" -> "en", "hindi" -> "hi") cleanly
+      const legacy = { english: "en", hindi: "hi", urdu: "ur" };
+      sel.value = legacy[currentConfig.language] || currentConfig.language;
+      if (!sel.value) sel.value = "roman_urdu";
+    }
+  } catch {}
+}
+
 async function init() {
   providerList = await window.awaaz.listProviders();
   populateProviders();
   currentConfig = await window.awaaz.getConfig();
+  await populateLanguages();
   workflowList = await window.awaaz.listWorkflows();
   renderRegionPill(await window.awaaz.getRegion());
   $("provider-select").value = currentConfig.provider;
@@ -380,12 +405,15 @@ async function finishWavRecording() {
       updateStatus({ state: "error", message: "Kuch sunai nahi diya — mic ke paas dobara bolo." });
       return;
     }
-    const res = await window.awaaz.transcribeAudio(rec.wavBase64);
-    if (res?.ok && res.text) {
-      $("cmd-input").value = res.text;
-      await submitCommand();
-    } else {
-      updateStatus({ state: "error", message: res?.error || "Transcription fail ho gayi." });
+    const res = await window.awaaz.runVoiceCommand(rec.wavBase64);
+    if (res?.ok && res.transcript) {
+      $("cmd-input").value = res.transcript;
+    } else if (res?.error === "silent") {
+      updateStatus({ state: "idle", message: "Kuch sunai nahi diya — mic ke paas dobara bolo." });
+    } else if (res?.error === "no_gemini_key") {
+      updateStatus({ state: "error", message: "Gemini API key Connections mein add karo." });
+    } else if (res?.error) {
+      updateStatus({ state: "error", message: res.error });
     }
   } catch (err) {
     updateStatus({ state: "error", message: `Mic error: ${err.message}` });
@@ -410,13 +438,20 @@ $("mic-btn").addEventListener("click", async () => {
     try {
       isListening = true;
       $("mic-btn").classList.add("listening");
-      updateStatus({ state: "listening", message: "Sun raha hoon... Dobara click karo jab bol lo (ya 7s auto-stop)" });
+      updateStatus({ state: "listening", message: "Sun raha hoon... Bol kar ruk jao (auto-stop)" });
       await wavRecorder.start({
-        maxMs: 7000,
+        maxMs: 9500,
+        silenceStopMs: 1050,
+        noSpeechStopMs: 4500,
         deviceId: currentConfig?.micDeviceId || "",
         onAutoStop: () => finishWavRecording(),
-        onLevel: (lvl) => {
-          updateStatus({ state: "listening", message: `Sun raha hoon... (Level ${lvl}%) · Dobara click karo jab bol lo` });
+        onLevel: (lvl, heard) => {
+          updateStatus({
+            state: "listening",
+            message: heard
+              ? `Sun raha hoon... (Level ${lvl}%) · Chup hote hi send ho jayega`
+              : `Bolna shuru karein... (Level ${lvl}%)`,
+          });
         },
       });
       return;
