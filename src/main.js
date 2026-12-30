@@ -26,6 +26,25 @@ const { createConfigStore } = require("./config");
 const { planNextAction, testConnection, askChat, transcribeAudioWithGemini, voiceToCommandWithGemini, routeCommandDetailed } = require("./ai");
 const { listLanguages } = require("./languages");
 const { searchYouTubeVideos, extractYouTubeSearchQuery } = require("./youtube");
+const { callJsonModel } = require("./ai");
+const {
+  fetchWebpage,
+  extractCompanyContacts,
+  wikiResearch,
+  listDirSafe,
+  readFileSafe,
+  writeFileSafe,
+  buildGmailComposeUrl,
+  formatDraftCard,
+  resolveSafeUserPath,
+} = require("./agent-tools");
+const {
+  isAgentGoal,
+  isDraftApprovalCommand,
+  isDraftCancelCommand,
+  isDraftRevisionCommand,
+  runAgentLoop,
+} = require("./agent");
 const { createBrainMemory } = require("./brain-memory");
 const { createReminderManager } = require("./reminders");
 const { checkForUpdates } = require("./updates");
@@ -790,6 +809,147 @@ function stopTask(silent = false) {
   }
 }
 
+async function executeAgentTool(action, args, sessionCfg, signal) {
+  const blockedInGuide = new Set(["write_file", "open_url", "play_youtube", "open_app", "run_shell", "clipboard_write"]);
+  if (sessionCfg.guideOnly && blockedInGuide.has(action)) {
+    return { ok: false, error: `Guide-only mode blocked tool "${action}".` };
+  }
+  switch (action) {
+    case "extract_company_contacts":
+      return await extractCompanyContacts(args.urlOrDomain || args.url || args.domain || "", { signal });
+    case "fetch_webpage":
+      return await fetchWebpage(args.url || "", { signal });
+    case "wiki_research":
+      return await wikiResearch(args.query || "", { signal });
+    case "list_dir":
+      return listDirSafe(args.dirPath || args.path || "Downloads");
+    case "read_file":
+      return readFileSafe(args.filePath || args.path || "");
+    case "write_file": {
+      const target = resolveSafeUserPath(args.filePath || args.path || "");
+      if (fs.existsSync(target) && sessionCfg.approvalMode !== "never") {
+        const ok = await askUserApproval(
+          { type: "write_file", target, reason: "Existing file overwrite confirmation" },
+          "delete"
+        );
+        if (!ok) return { ok: false, error: "User cancelled file overwrite." };
+      }
+      return writeFileSafe(args.filePath || args.path || "", args.content ?? "");
+    }
+    case "clipboard_read":
+      return { ok: true, text: clipboard.readText().trim().slice(0, 3500) };
+    case "clipboard_write":
+      clipboard.writeText(String(args.text || ""));
+      return { ok: true, length: String(args.text || "").length };
+    case "save_email_draft": {
+      const draft = memory.saveDraft({
+        to: args.to || "",
+        subject: args.subject || "",
+        body: args.body || "",
+        company: args.company || "",
+        sourceUrl: args.sourceUrl || "",
+      });
+      return { ok: true, draft, status: "awaiting_approval" };
+    }
+    case "list_drafts":
+      return { ok: true, drafts: memory.listDrafts(10) };
+    case "open_url": {
+      if (!/^https?:\/\//i.test(String(args.url || ""))) return { ok: false, error: "Only http/https URLs allowed." };
+      await executeAction({ type: "open_url", url: args.url });
+      return { ok: true, opened: args.url };
+    }
+    case "play_youtube": {
+      const res = await executeAction({ type: "play_youtube", query: args.query || "", index: args.index || 1 });
+      return { ok: true, result: res };
+    }
+    case "open_app": {
+      await executeAction({ type: "open_app", app: args.app });
+      return { ok: true, opened: args.app };
+    }
+    case "remember_fact": {
+      const saved = memory.rememberFact(args.fact || "");
+      return { ok: Boolean(saved), saved };
+    }
+    case "set_reminder": {
+      const ms = Math.max(1000, Math.min(24 * 60 * 60 * 1000, Number(args.ms) || 60000));
+      reminders.schedule({ ms, message: args.message || "Reminder" });
+      return { ok: true, ms, message: args.message || "Reminder" };
+    }
+    case "run_shell": {
+      const cmd = String(args.command || "").trim();
+      if (!cmd) return { ok: false, error: "Empty command." };
+      const ok = await askUserApproval(
+        { type: "run_shell", text: cmd, reason: "Agent wants to run a shell command" },
+        "run"
+      );
+      if (!ok) return { ok: false, error: "User denied shell command." };
+      return await new Promise((resolve) => {
+        const { execFile } = require("node:child_process");
+        execFile("powershell.exe", ["-NoProfile", "-NonInteractive", "-Command", cmd], { windowsHide: true, timeout: 12000 }, (err, stdout, stderr) => {
+          resolve({
+            ok: !err,
+            stdout: redactSensitive(String(stdout || "")).slice(0, 2000),
+            stderr: redactSensitive(String(stderr || err?.message || "")).slice(0, 800),
+          });
+        });
+      });
+    }
+    default:
+      return { ok: false, error: `Unknown agent tool: ${action}` };
+  }
+}
+
+async function runAgentGoal(goal, sessionCfg, signal, myRevision) {
+  const providerInfo = getProvider(sessionCfg.provider);
+  const apiKey = configStore.getApiKey(sessionCfg.provider);
+  if (providerInfo.requiresKey && !apiKey) {
+    throw new Error(`${providerInfo.name} API key missing hai. Connections mein jaakar key add karo.`);
+  }
+  const snap = memory.buildContextSnapshot();
+  addLog("system", `Agent mode started: "${goal}"`);
+  const result = await runAgentLoop({
+    goal,
+    maxSteps: 7,
+    language: sessionCfg.language,
+    memoryFacts: snap.facts,
+    localTime: snap.localTime,
+    signal,
+    callModel: ({ systemPrompt, userText, signal: s }) =>
+      callJsonModel({
+        provider: sessionCfg.provider,
+        apiKey,
+        model: sessionCfg.models[sessionCfg.provider],
+        customBaseUrl: sessionCfg.customBaseUrl,
+        systemPrompt,
+        userText,
+        temperature: 0.15,
+        signal: s,
+      }),
+    executeTool: (action, args) => executeAgentTool(action, args, sessionCfg, signal),
+    onStep: ({ step, maxSteps, action, statusMsg }) => {
+      if (!revisionGuard.isCurrent(myRevision)) return;
+      const msg = `Agent [${step}/${maxSteps}] ${action}: ${statusMsg}`;
+      addLog("system", msg);
+      setStatus("working", statusMsg || msg, { step, totalSteps: maxSteps });
+    },
+  });
+
+  if (!revisionGuard.isCurrent(myRevision) || result.aborted) {
+    return { ok: false, message: "Cancelled" };
+  }
+
+  const cardText = result.lastDraft ? `${result.reply}\n\n${formatDraftCard(result.lastDraft)}` : result.reply;
+  memory.record({ command: redactSensitive(goal), reply: redactSensitive(result.reply) });
+  addLog("assistant", cardText);
+  emit("reply", { text: cardText, kind: result.lastDraft ? "draft" : "done" });
+  setStatus(result.needsApproval ? "waiting" : "done", result.reply);
+  speakReply(result.reply);
+  isRunning = false;
+  currentTaskAbort = null;
+  unregisterStopKey();
+  return { ok: true, mode: "agent", needsApproval: result.needsApproval };
+}
+
 async function runCommand(rawInput, preRoutedPlan = null) {
   const input = String(rawInput || "").trim();
   if (!input) return { ok: false, message: "Empty command" };
@@ -815,10 +975,108 @@ async function runCommand(rawInput, preRoutedPlan = null) {
   setStatus("working", `Soch raha hoon: "${input}"`);
 
   try {
+    // -1. Human-in-the-loop Email Draft Approval / Cancel / Revision state machine!
+    const pendingDraft = memory.getPendingDraft();
+    if (pendingDraft) {
+      if (isDraftCancelCommand(input)) {
+        memory.resolvePendingDraft("cancelled");
+        const msg = "Draft cancel kar diya gaya.";
+        addLog("assistant", msg);
+        emit("reply", { text: msg, kind: "done" });
+        setStatus("done", msg);
+        speakReply(msg);
+        isRunning = false;
+        currentTaskAbort = null;
+        unregisterStopKey();
+        return { ok: true, mode: "draft_cancel" };
+      }
+      if (isDraftApprovalCommand(input)) {
+        if (sessionCfg.guideOnly) {
+          const msg = "Guide-only mode: Gmail compose kholna block hai. Pehle Guide-only off karein.";
+          addLog("system", msg);
+          setStatus("done", msg);
+          speakReply(msg);
+          isRunning = false;
+          currentTaskAbort = null;
+          unregisterStopKey();
+          return { ok: false, message: msg };
+        }
+        const ok = sessionCfg.approvalMode === "never"
+          ? true
+          : await askUserApproval(
+              {
+                type: "open_url",
+                target: `Gmail Draft -> ${pendingDraft.to || "(no recipient)"}`,
+                reason: `Subject: ${pendingDraft.subject}\n\n${pendingDraft.body.slice(0, 350)}`,
+              },
+              "send"
+            );
+        if (!ok || signal.aborted || !revisionGuard.isCurrent(myRevision)) {
+          if (revisionGuard.isCurrent(myRevision)) {
+            const msg = "Send approval cancelled — draft abhi saved hai.";
+            addLog("system", msg);
+            setStatus("idle", msg);
+          }
+          isRunning = false;
+          currentTaskAbort = null;
+          unregisterStopKey();
+          return { ok: false, message: "Cancelled" };
+        }
+        const composeUrl = buildGmailComposeUrl(pendingDraft);
+        await win.openUrl(composeUrl);
+        memory.resolvePendingDraft("approved_opened");
+        const msg = `Approved! Gmail compose (${pendingDraft.to || "add recipient"}) pre-filled khol diya hai — final Send button click kar dein.`;
+        addLog("assistant", msg);
+        emit("reply", { text: msg, kind: "done" });
+        setStatus("done", msg);
+        speakReply("Gmail compose khol diya hai, Send click kar dein.");
+        memory.record({ command: redactSensitive(input), reply: msg });
+        isRunning = false;
+        currentTaskAbort = null;
+        unregisterStopKey();
+        return { ok: true, mode: "draft_approved" };
+      }
+      if (isDraftRevisionCommand(input)) {
+        const apiKey = configStore.getApiKey(sessionCfg.provider);
+        setStatus("working", "Draft update kar raha hoon...");
+        const raw = await callJsonModel({
+          provider: sessionCfg.provider,
+          apiKey,
+          model: sessionCfg.models[sessionCfg.provider],
+          customBaseUrl: sessionCfg.customBaseUrl,
+          systemPrompt: 'Revise the email draft per user instruction. Return ONLY JSON: {"to":"...","subject":"...","body":"...","reply":"short summary"}',
+          userText: `Current draft:\n${JSON.stringify(pendingDraft)}\n\nUser instruction: ${input}`,
+          temperature: 0.25,
+          signal,
+        });
+        const patch = JSON.parse(String(raw || "{}").replace(/```(?:json)?|```/gi, "").trim());
+        const updated = memory.updatePendingDraft(patch);
+        const card = `${patch.reply || "Draft update kar diya."}\n\n${formatDraftCard(updated)}`;
+        addLog("assistant", card);
+        emit("reply", { text: card, kind: "draft" });
+        setStatus("waiting", patch.reply || "Draft updated — approve karke bhejein.");
+        speakReply(patch.reply || "Draft update kar diya, dekh kar batayein.");
+        memory.record({ command: redactSensitive(input), reply: patch.reply || "Draft updated" });
+        isRunning = false;
+        currentTaskAbort = null;
+        unregisterStopKey();
+        return { ok: true, mode: "draft_revised" };
+      }
+    }
+
     // 0. Resolve natural follow-ups from conversation memory ("usme lofi search karo", "isko left side laga do")
     let resolvedInput = memory.resolveFollowUp(input);
     if (resolvedInput !== input) {
       addLog("system", `Context: "${resolvedInput}"`);
+    }
+
+    // 0a. Autonomous ReAct Agent Mode (research, company emails, outreach drafts, local files!)
+    if (preRoutedPlan?.steps?.some((s) => s.type === "use_agent")) {
+      const agStep = preRoutedPlan.steps.find((s) => s.type === "use_agent");
+      return await runAgentGoal(agStep.goal || resolvedInput, sessionCfg, signal, myRevision);
+    }
+    if (isAgentGoal(resolvedInput)) {
+      return await runAgentGoal(resolvedInput, sessionCfg, signal, myRevision);
     }
 
     // 0b. Expand parameterized workflows ("workflow yt_search lofi music")
@@ -897,6 +1155,10 @@ async function runCommand(rawInput, preRoutedPlan = null) {
             addLog("system", `Brain (${planRes.intent}): ${planRes.thought}`);
           }
           const rawSteps = Array.isArray(planRes.steps) ? planRes.steps : [];
+          if (rawSteps.some((s) => s.type === "use_agent")) {
+            const agStep = rawSteps.find((s) => s.type === "use_agent");
+            return await runAgentGoal(agStep.goal || resolvedInput, sessionCfg, signal, myRevision);
+          }
           if (rawSteps.length > 0 && !rawSteps.some((s) => s.type === "need_screen")) {
             const expanded = [];
             for (const step of rawSteps) {

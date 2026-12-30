@@ -124,6 +124,7 @@ function buildRouterRules({ language = "roman_urdu", memoryFacts = [], aliases =
     '- {"type":"teach_alias","phrase":"trigger","command":"target","label":"Shortcut save ho gaya."}',
     '- {"type":"run_workflow","workflowId":"id","args":"optional","label":"Workflow chala raha hoon."}',
     '- {"type":"run_doctor","label":"Doctor chala raha hoon."}',
+    '- {"type":"use_agent","goal":"full user goal"} (for multi-step research, finding company emails, reading/writing files, drafting outreach emails, or chained web+desktop tasks requiring real tool observations!)',
     '- {"type":"done","reply":"direct, natural, helpful answer (use this for short Q&A, greetings, clarifications — saves an extra API call!)"}',
     '- {"type":"need_screen"} (ONLY when seeing screen pixels is strictly required!)',
     "Rules:",
@@ -176,8 +177,9 @@ async function fetchWithRetry(url, options, retries = 1) {
   }
 }
 
+const GEMINI_FALLBACK_MODELS = ["gemini-3.5-flash-lite", "gemini-3.1-flash-lite", "gemini-flash-lite-latest"];
+
 async function callGemini({ apiKey, model, systemPrompt, userText, turns = [], imageBase64, audioBase64, jsonMode = true, temperature = 0.1, signal }) {
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
   const contents = [];
   for (const t of turns) {
     if (!t?.text) continue;
@@ -198,22 +200,32 @@ async function callGemini({ apiKey, model, systemPrompt, userText, turns = [], i
   const generationConfig = { temperature };
   if (jsonMode) generationConfig.responseMimeType = "application/json";
 
-  const res = await fetchWithRetry(url, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({
-      system_instruction: { parts: [{ text: systemPrompt }] },
-      contents,
-      generationConfig,
-    }),
-    signal,
-  });
-  if (!res.ok) {
-    const body = await res.text();
-    throw new Error(`Gemini error (${res.status}): ${body.slice(0, 240)}`);
+  const candidates = [model, ...GEMINI_FALLBACK_MODELS.filter((m) => m !== model)];
+  let lastErrText = "";
+  let lastStatus = 500;
+  for (let i = 0; i < candidates.length; i++) {
+    const m = candidates[i];
+    const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(m)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+    const res = await fetchWithRetry(url, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        system_instruction: { parts: [{ text: systemPrompt }] },
+        contents,
+        generationConfig,
+      }),
+      signal,
+    }, i === 0 ? 1 : 0);
+    if (res.ok) {
+      const data = await res.json();
+      return data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    }
+    lastStatus = res.status;
+    lastErrText = await res.text();
+    // Only fail over on temporary capacity/rate errors (never hide auth/bad-request errors)
+    if (![429, 502, 503, 504].includes(res.status)) break;
   }
-  const data = await res.json();
-  return data.candidates?.[0]?.content?.parts?.[0]?.text || "";
+  throw new Error(`Gemini error (${lastStatus}): ${lastErrText.slice(0, 240)}`);
 }
 
 async function callOpenAiCompatible({ baseUrl, apiKey, model, systemPrompt, userText, turns = [], imageBase64, extraHeaders, temperature = 0.1, signal }) {
@@ -445,10 +457,41 @@ async function routeCommandWithAi(opts) {
   return res.steps;
 }
 
+async function callJsonModel({ provider, apiKey, model, customBaseUrl, systemPrompt, userText, temperature = 0.15, signal }) {
+  const info = getProvider(provider);
+  if (info.requiresKey && !apiKey) {
+    throw new Error(`${info.name} API key missing hai. Connections mein jaakar API key add karo.`);
+  }
+  if (info.kind === "gemini") {
+    return await callGemini({
+      apiKey,
+      model: model || info.defaultModel,
+      systemPrompt,
+      userText,
+      jsonMode: true,
+      temperature,
+      signal,
+    });
+  }
+  const baseUrl = info.id === "custom" ? String(customBaseUrl || "").replace(/\/+$/, "") : info.baseUrl;
+  if (!baseUrl) throw new Error("Custom API Base URL set nahi hai.");
+  return await callOpenAiCompatible({
+    baseUrl,
+    apiKey: apiKey || "local",
+    model: model || info.defaultModel,
+    systemPrompt,
+    userText,
+    extraHeaders: info.headers,
+    temperature,
+    signal,
+  });
+}
+
 module.exports = {
   planNextAction,
   testConnection,
   askChat,
+  callJsonModel,
   transcribeAudioWithGemini,
   voiceToCommandWithGemini,
   routeCommandWithAi,

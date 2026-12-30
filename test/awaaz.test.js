@@ -7,6 +7,20 @@ const { classifyRisk, needsApproval, validateAiAction, validateRouterStep } = re
 const { extractJson, dedupeTranscript } = require("../src/ai");
 const { listLanguages, languageCode, languageInstructions, isLatinIndic } = require("../src/languages");
 const { parseYouTubeSearchHtml, parseOrdinalIndex, extractYouTubeSearchQuery } = require("../src/youtube");
+const {
+  isSafePublicUrl,
+  extractEmailsFromText,
+  isAllowedUserPath,
+  buildGmailComposeUrl,
+  formatDraftCard,
+} = require("../src/agent-tools");
+const {
+  isAgentGoal,
+  isDraftApprovalCommand,
+  isDraftCancelCommand,
+  isDraftRevisionCommand,
+  runAgentLoop,
+} = require("../src/agent");
 const { createContextMemory } = require("../src/context-memory");
 const { createBrainMemory } = require("../src/brain-memory");
 const { compareVersions, checkForUpdates } = require("../src/updates");
@@ -553,4 +567,61 @@ test("v3.2.0 direct YouTube playback, ordinal selection, and result caching", ()
   assert.equal(validateRouterStep({ type: "play_youtube", query: "barbad", index: 99 }).valid, false);
   // Ensure explicit search-only still returns open_url
   assert.equal(understandIntent("Open Chrome and search YouTube for lofi music.")[0].type, "open_url");
+});
+
+test("v4.0.0 autonomous ReAct agent tools, safety guards, draft approval loop", async () => {
+  // SSRF & secret file safety guards
+  assert.equal(isSafePublicUrl("https://www.iana.org/contact"), true);
+  assert.equal(isSafePublicUrl("http://127.0.0.1:8080/admin"), false);
+  assert.equal(isSafePublicUrl("http://192.168.1.1/"), false);
+  assert.equal(isSafePublicUrl("file:///C:/Windows/System32"), false);
+
+  const os = require("node:os");
+  const path = require("node:path");
+  assert.equal(isAllowedUserPath(path.join(os.homedir(), "SkyMate-Files", "outreach.txt")), true);
+  assert.equal(isAllowedUserPath(path.join(os.homedir(), "Downloads", ".env")), false);
+  assert.equal(isAllowedUserPath(path.join(os.homedir(), "AppData", "Roaming", "skymate", "config.json")), false);
+
+  // Email extraction skips image/junk domains
+  const emails = extractEmailsFromText("Contact info@acme.io or logo@2x.png or test@example.com or sales@acme.io");
+  assert.deepEqual(emails, ["info@acme.io", "sales@acme.io"]);
+
+  // Gmail compose pre-fill URL
+  const compose = buildGmailComposeUrl({ to: "info@acme.io", subject: "SEO Idea", body: "Hello team" });
+  assert.match(compose, /mail\.google\.com\/mail\/\?/);
+  assert.match(compose, /to=info%40acme\.io/);
+
+  // Agent triggers & approval triggers
+  assert.equal(isAgentGoal("iana.org ki email uthao aur outreach draft bana ke dikhao"), true);
+  assert.equal(isAgentGoal("Downloads folder mein files list karo"), true);
+  assert.equal(isAgentGoal("Chrome kholo"), false);
+  assert.equal(isAgentGoal("barbad song lagao"), false);
+  assert.equal(isDraftApprovalCommand("haan bhej do"), true);
+  assert.equal(isDraftApprovalCommand("approve"), true);
+  assert.equal(isDraftCancelCommand("nahi cancel karo"), true);
+  assert.equal(isDraftRevisionCommand("thoda short karo"), true);
+
+  // Full ReAct loop simulation: extract_company_contacts -> save_email_draft -> finish(needs_approval)
+  let turn = 0;
+  const calls = [];
+  const res = await runAgentLoop({
+    goal: "iana.org ki email uthao aur draft banao",
+    maxSteps: 5,
+    callModel: async () => {
+      turn++;
+      if (turn === 1) return JSON.stringify({ thought: "Fetch contact emails", action: "extract_company_contacts", args: { urlOrDomain: "iana.org" } });
+      if (turn === 2) return JSON.stringify({ thought: "Save draft", action: "save_email_draft", args: { to: "iana@iana.org", subject: "Partnership", body: "Hi IANA team", company: "IANA" } });
+      return JSON.stringify({ thought: "Wait for user approval", action: "finish", args: { reply: "Draft ready hai, approve karein?", needs_approval: true } });
+    },
+    executeTool: async (action, args) => {
+      calls.push(action);
+      if (action === "extract_company_contacts") return { ok: true, emails: ["iana@iana.org"], title: "IANA" };
+      if (action === "save_email_draft") return { ok: true, draft: { ...args, id: "d1", status: "awaiting_approval" } };
+      return { ok: false };
+    },
+  });
+  assert.deepEqual(calls, ["extract_company_contacts", "save_email_draft"]);
+  assert.equal(res.needsApproval, true);
+  assert.equal(res.lastDraft.to, "iana@iana.org");
+  assert.match(formatDraftCard(res.lastDraft), /iana@iana\.org/);
 });

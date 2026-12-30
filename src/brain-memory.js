@@ -26,6 +26,8 @@ function createBrainMemory(userDataDir = "", { maxEntries = 24, maxFacts = 40, m
     lastSite: null,
     lastYoutubeQuery: "",
     lastYoutubeResults: [],
+    drafts: [],
+    pendingDraftId: null,
     lastCommand: "",
     lastReply: "",
     lastUpdatedAt: 0,
@@ -45,6 +47,8 @@ function createBrainMemory(userDataDir = "", { maxEntries = 24, maxFacts = 40, m
           lastSite: parsed.lastSite || null,
           lastYoutubeQuery: String(parsed.lastYoutubeQuery || ""),
           lastYoutubeResults: Array.isArray(parsed.lastYoutubeResults) ? parsed.lastYoutubeResults.slice(0, 8) : [],
+          drafts: Array.isArray(parsed.drafts) ? parsed.drafts.slice(-25) : [],
+          pendingDraftId: parsed.pendingDraftId || null,
           lastCommand: String(parsed.lastCommand || ""),
           lastReply: String(parsed.lastReply || ""),
           lastUpdatedAt: Number(parsed.lastUpdatedAt) || 0,
@@ -300,6 +304,8 @@ function createBrainMemory(userDataDir = "", { maxEntries = 24, maxFacts = 40, m
         lastSite: null,
         lastYoutubeQuery: "",
         lastYoutubeResults: [],
+        drafts: [],
+        pendingDraftId: null,
         lastCommand: "",
         lastReply: "",
         lastUpdatedAt: 0,
@@ -342,6 +348,60 @@ function createBrainMemory(userDataDir = "", { maxEntries = 24, maxFacts = 40, m
     };
   }
 
+  function saveDraft({ to = "", subject = "", body = "", company = "", sourceUrl = "" } = {}) {
+    const id = `draft_${Date.now()}`;
+    const draft = {
+      id,
+      to: String(to || "").trim().slice(0, 160),
+      subject: String(subject || "").trim().slice(0, 180),
+      body: redactSensitive(String(body || "").trim()).slice(0, 4000),
+      company: String(company || "").trim().slice(0, 100),
+      sourceUrl: String(sourceUrl || "").trim().slice(0, 300),
+      status: "awaiting_approval",
+      createdAt: Date.now(),
+      updatedAt: Date.now(),
+    };
+    state.drafts.push(draft);
+    if (state.drafts.length > 25) state.drafts = state.drafts.slice(-25);
+    state.pendingDraftId = id;
+    save();
+    return { ...draft };
+  }
+
+  function getPendingDraft() {
+    if (!state.pendingDraftId) return null;
+    const found = state.drafts.find((d) => d.id === state.pendingDraftId);
+    return found ? { ...found } : null;
+  }
+
+  function updatePendingDraft(patch = {}) {
+    if (!state.pendingDraftId) return null;
+    const d = state.drafts.find((x) => x.id === state.pendingDraftId);
+    if (!d) return null;
+    if (typeof patch.to === "string" && patch.to.trim()) d.to = patch.to.trim().slice(0, 160);
+    if (typeof patch.subject === "string" && patch.subject.trim()) d.subject = patch.subject.trim().slice(0, 180);
+    if (typeof patch.body === "string" && patch.body.trim()) d.body = redactSensitive(patch.body.trim()).slice(0, 4000);
+    d.updatedAt = Date.now();
+    save();
+    return { ...d };
+  }
+
+  function resolvePendingDraft(status = "approved_opened") {
+    if (!state.pendingDraftId) return null;
+    const d = state.drafts.find((x) => x.id === state.pendingDraftId);
+    state.pendingDraftId = null;
+    if (d) {
+      d.status = status;
+      d.updatedAt = Date.now();
+    }
+    save();
+    return d ? { ...d } : null;
+  }
+
+  function listDrafts(limit = 10) {
+    return state.drafts.slice(-limit).reverse().map((d) => ({ ...d }));
+  }
+
   return {
     rememberFact,
     forgetFact,
@@ -357,6 +417,11 @@ function createBrainMemory(userDataDir = "", { maxEntries = 24, maxFacts = 40, m
     buildContextSnapshot,
     setYouTubeResults,
     getYouTubeResults,
+    saveDraft,
+    getPendingDraft,
+    updatePendingDraft,
+    resolvePendingDraft,
+    listDrafts,
     clear,
     getPublic,
     get lastSite() { prune(); return state.lastSite; },

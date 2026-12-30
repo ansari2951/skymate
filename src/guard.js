@@ -118,6 +118,7 @@ const allowedRouterTypes = new Set([
   "clear_memory",
   "teach_alias",
   "run_workflow",
+  "use_agent",
   "wait",
   "done",
   "need_screen",
