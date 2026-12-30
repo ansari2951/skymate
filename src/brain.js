@@ -9,6 +9,7 @@
 
 const { parseCommand } = require("./commands");
 const { parseReminder } = require("./reminders");
+const { parseOrdinalIndex } = require("./youtube");
 
 function levenshtein(a, b) {
   const s = String(a || "");
@@ -417,7 +418,48 @@ function understandIntent(rawInput) {
     }];
   }
 
-  // 3. YouTube / Google search — handles BOTH "yt pe lofi song lgao" AND "open chrome and search youtube for lofi music"
+  // 3. Direct YouTube PLAYBACK vs SEARCH ("song lagao" / "dosre number wala open karo" -> play_youtube!)
+  const hasPlayVerb = /\b(lagao|lgao|laga\s*do|lga\s*do|chala|chalao|chala\s*do|play|sunao)\b/i.test(lower);
+  const ordinalIdx = parseOrdinalIndex(lower);
+  const hasMediaWord = /\b(song|songs|gaana|gana|music|video|naat|nasheed|qawwali|track|viral)\b/i.test(lower);
+  const hasExplicitSearchOnly = /\bsearch\b/i.test(lower) && !hasPlayVerb;
+
+  // 3a. "barbad song ke dusre number wala open karo, laga do" / "dosre number wala viral song open karo"
+  if (ordinalIdx && (hasMediaWord || (hasPlayVerb && !/\b(tab|window|button|link|number\s+overlay)\b/i.test(lower)))) {
+    const cleanedQuery = raw
+      .replace(/\b(?:yaar|yar|bhai|bro|zara|plz|please|main|mein|tumhe|keh|raha|hoon|ke|ka|ki|wala|wali|number|no\.?|pehla|pehle|pahla|pahle|dusra|dosra|dusre|dosre|doosra|doosre|teesra|teesre|tisra|tisre|chautha|chauthe|panchwa|panchwe|first|second|third|fourth|fifth|1st|2nd|3rd|4th|5th|open|karo|krdo|kr|do|dein|lagao|lgao|laga|chala|chalao|play|par|pe|youtube|utube|yt|aur|and|ab)\b/gi, " ")
+      .replace(/[.!?।,]+/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    const meaningfulQuery = /^(?:song|songs|gaana|gana|video|music|track)$/i.test(cleanedQuery) ? "" : cleanedQuery;
+    return [{
+      type: "play_youtube",
+      query: meaningfulQuery,
+      index: ordinalIdx,
+      label: meaningfulQuery
+        ? `YouTube pe "${meaningfulQuery}" ka #${ordinalIdx} chala raha hoon`
+        : `YouTube result #${ordinalIdx} chala raha hoon`,
+    }];
+  }
+
+  // 3b. "barbad song lagao" / "lofi music chalao" / "play Kesariya" -> actually PLAY video #1!
+  if (!hasExplicitSearchOnly && hasPlayVerb && (hasMediaWord || /\byoutube|utube|yt\b/i.test(lower))) {
+    const cleanedQuery = raw
+      .replace(/\b(?:yaar|yar|bhai|bro|zara|plz|please|youtube|utube|yt|pe|par|pr|mein|me|for|pay|lagao|lgao|laga|chala|chalao|play|sunao|karo|krdo|kr|do|dein|open|kholo|khol|ab|zra)\b/gi, " ")
+      .replace(/[.!?।,]+/gu, " ")
+      .replace(/\s+/g, " ")
+      .trim();
+    if (cleanedQuery && !/^(?:song|songs|gaana|gana|video|music|track)$/i.test(cleanedQuery)) {
+      return [{
+        type: "play_youtube",
+        query: cleanedQuery,
+        index: 1,
+        label: `YouTube pe "${cleanedQuery}" chala raha hoon`,
+      }];
+    }
+  }
+
+  // 3c. Explicit YouTube / Google search — handles BOTH "yt pe lofi song lgao" AND "open chrome and search youtube for lofi music"
   const ytEnglish = /\bsearch\s+(?:youtube|yt)\s+(?:for\s+)?(.+)$/i.exec(raw);
   const ytHindi = /\b(?:youtube|utube|yt)\s+(?:pe|par|pr|mein|me|for|pay)\s*(.+)$/i.exec(raw);
   const ytRaw = ytEnglish?.[1] || ytHindi?.[1];

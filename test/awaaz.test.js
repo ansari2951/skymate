@@ -6,6 +6,7 @@ const { romanize } = require("../src/hinglish");
 const { classifyRisk, needsApproval, validateAiAction, validateRouterStep } = require("../src/guard");
 const { extractJson, dedupeTranscript } = require("../src/ai");
 const { listLanguages, languageCode, languageInstructions, isLatinIndic } = require("../src/languages");
+const { parseYouTubeSearchHtml, parseOrdinalIndex, extractYouTubeSearchQuery } = require("../src/youtube");
 const { createContextMemory } = require("../src/context-memory");
 const { createBrainMemory } = require("../src/brain-memory");
 const { compareVersions, checkForUpdates } = require("../src/updates");
@@ -261,7 +262,9 @@ test("brain understands typos, slang, and messy Roman Urdu", () => {
   assert.equal(understandIntent("notepd open krdo")[0].app, "notepad");
   assert.equal(understandIntent("chrom khol dy yr")[0].app, "chrome");
   assert.equal(understandIntent("watsapp khol")[0].url, "https://web.whatsapp.com/");
-  assert.match(understandIntent("yt pe lofi song lgao")[0].url, /youtube\.com\/results\?search_query=lofi%20song/);
+  assert.equal(understandIntent("yt pe lofi song lgao")[0].type, "play_youtube");
+  assert.equal(understandIntent("yt pe lofi song lgao")[0].index, 1);
+  assert.match(understandIntent("yt pe lofi song lgao")[0].query, /lofi song/i);
   assert.match(understandIntent("google pr pakistan weather")[0].url, /google\.com\/search\?q=pakistan%20weather/);
   assert.equal(understandIntent("screnshot ly lo")[0].type, "screenshot");
   assert.equal(understandIntent("dsktop dikha")[0].type, "show_desktop");
@@ -521,4 +524,33 @@ test("v3.1.0 multi-language catalog (80+), anti-loop deduper, and clean language
     "Chrome kholo"
   );
   assert.equal(dedupeTranscript("Open Chrome and search YouTube"), "Open Chrome and search YouTube");
+});
+
+test("v3.2.0 direct YouTube playback, ordinal selection, and result caching", () => {
+  const sampleHtml = `<script>var ytInitialData = {"contents":{"a":{"videoRenderer":{"videoId":"W1y8blwMLxY","title":{"runs":[{"text":"Barbaad Song #1"}]},"ownerText":{"runs":[{"text":"YRF"}]}}},"b":{"videoRenderer":{"videoId":"YTE6LWAlAcE","title":{"runs":[{"text":"Barbaad Song #2"}]},"ownerText":{"runs":[{"text":"Vibe Bird"}]}}}};</script>`;
+  const videos = parseYouTubeSearchHtml(sampleHtml, 5);
+  assert.equal(videos.length, 2);
+  assert.equal(videos[1].id, "YTE6LWAlAcE");
+  assert.equal(videos[1].url, "https://www.youtube.com/watch?v=YTE6LWAlAcE");
+  assert.equal(extractYouTubeSearchQuery("https://www.youtube.com/results?search_query=barbad+song"), "barbad song");
+
+  assert.equal(parseOrdinalIndex("dosre number wala song"), 2);
+  assert.equal(parseOrdinalIndex("teesra wala viral song"), 3);
+  assert.equal(parseOrdinalIndex("play 1st video"), 1);
+
+  const b1 = understandIntent("Yaar main tumhe keh raha hoon barbad song ke dusre number wala open karo, laga do.");
+  assert.equal(b1[0].type, "play_youtube");
+  assert.equal(b1[0].index, 2);
+  assert.match(b1[0].query, /barbad/i);
+
+  const b2 = understandIntent("dosre number wala song open karo");
+  assert.equal(b2[0].type, "play_youtube");
+  assert.equal(b2[0].index, 2);
+  assert.equal(b2[0].query, "");
+
+  // Ensure router guard validates play_youtube cleanly
+  assert.equal(validateRouterStep({ type: "play_youtube", query: "barbad", index: 2 }).valid, true);
+  assert.equal(validateRouterStep({ type: "play_youtube", query: "barbad", index: 99 }).valid, false);
+  // Ensure explicit search-only still returns open_url
+  assert.equal(understandIntent("Open Chrome and search YouTube for lofi music.")[0].type, "open_url");
 });

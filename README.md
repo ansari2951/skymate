@@ -4,7 +4,7 @@
 
 <br /><br />
 
-[![Release](https://img.shields.io/badge/release-v3.1.0-52c7a4?style=flat-square)](releases/v3.1.0.md)
+[![Release](https://img.shields.io/badge/release-v3.2.0-52c7a4?style=flat-square)](releases/v3.2.0.md)
 [![OS](https://img.shields.io/badge/OS-Windows%20%7C%20macOS%20%7C%20Linux-2563eb?style=flat-square)](#download--releases)
 [![Electron](https://img.shields.io/badge/Electron-35-47848F?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![LinkedIn](https://img.shields.io/badge/Connect-LinkedIn-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/faizan-seo-outreach/)
@@ -14,7 +14,9 @@
 
 ---
 
-## What you can do in v3.1.0
+## What you can do in v3.2.0
+
+- **Direct YouTube Playback (NEW in v3.2.0)** — *“Barbaad song lagao”*, *“Barbaad song ke dusre number wala open karo”*, or after searching say *“dosra wala laga do”* / *“teesra wala play karo”* — actually opens & plays `https://www.youtube.com/watch?v=...` directly (with real song title!) instead of looping back to search results!
 
 - **5× Faster Voice + 80+ Multi-Languages (NEW in v3.1.0)** — Smart VAD silence auto-stop (stops ~1.05s after you finish speaking and trims dead silence so audio never loops!), **single-call `voiceToCommandWithGemini`** (cuts `4.06s` → `~1.8–2.1s`), **warm daemon `fgtitle` (`3ms`) & async TTS (`~20ms`)**, natural concise replies, hallucination loop deduplication, and **80+ languages** (Auto-detect, Roman Urdu, Hinglish, Urdu, Hindi, Punjabi, Arabic, Persian, Bengali, English, Spanish, French, German, Chinese, Japanese, Korean & more!).
 

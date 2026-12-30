@@ -24,6 +24,8 @@ function createBrainMemory(userDataDir = "", { maxEntries = 24, maxFacts = 40, m
     stats: [],   // [{ command, count, lastAt }]
     lastApp: null,
     lastSite: null,
+    lastYoutubeQuery: "",
+    lastYoutubeResults: [],
     lastCommand: "",
     lastReply: "",
     lastUpdatedAt: 0,
@@ -41,6 +43,8 @@ function createBrainMemory(userDataDir = "", { maxEntries = 24, maxFacts = 40, m
           stats: Array.isArray(parsed.stats) ? parsed.stats.slice(0, 30) : [],
           lastApp: parsed.lastApp || null,
           lastSite: parsed.lastSite || null,
+          lastYoutubeQuery: String(parsed.lastYoutubeQuery || ""),
+          lastYoutubeResults: Array.isArray(parsed.lastYoutubeResults) ? parsed.lastYoutubeResults.slice(0, 8) : [],
           lastCommand: String(parsed.lastCommand || ""),
           lastReply: String(parsed.lastReply || ""),
           lastUpdatedAt: Number(parsed.lastUpdatedAt) || 0,
@@ -294,6 +298,8 @@ function createBrainMemory(userDataDir = "", { maxEntries = 24, maxFacts = 40, m
         stats: [],
         lastApp: null,
         lastSite: null,
+        lastYoutubeQuery: "",
+        lastYoutubeResults: [],
         lastCommand: "",
         lastReply: "",
         lastUpdatedAt: 0,
@@ -314,6 +320,28 @@ function createBrainMemory(userDataDir = "", { maxEntries = 24, maxFacts = 40, m
     };
   }
 
+  function setYouTubeResults(query, results = []) {
+    state.lastYoutubeQuery = String(query || "").trim();
+    state.lastYoutubeResults = Array.isArray(results)
+      ? results.slice(0, 8).map((r) => ({
+          id: String(r.id || ""),
+          title: String(r.title || "").slice(0, 140),
+          channel: String(r.channel || "").slice(0, 80),
+          url: String(r.url || ""),
+        })).filter((r) => /^https:\/\/www\.youtube\.com\/watch\?v=[a-zA-Z0-9_-]{11}$/.test(r.url))
+      : [];
+    state.lastSite = "youtube";
+    state.lastUpdatedAt = Date.now();
+    save();
+  }
+
+  function getYouTubeResults() {
+    return {
+      query: state.lastYoutubeQuery || "",
+      results: Array.isArray(state.lastYoutubeResults) ? state.lastYoutubeResults.map((r) => ({ ...r })) : [],
+    };
+  }
+
   return {
     rememberFact,
     forgetFact,
@@ -327,10 +355,13 @@ function createBrainMemory(userDataDir = "", { maxEntries = 24, maxFacts = 40, m
     getAliasesSummary,
     formatMemoryReply,
     buildContextSnapshot,
+    setYouTubeResults,
+    getYouTubeResults,
     clear,
     getPublic,
     get lastSite() { prune(); return state.lastSite; },
     get lastApp() { prune(); return state.lastApp; },
+    get lastYoutubeQuery() { return state.lastYoutubeQuery; },
     get lastCommand() { prune(); return state.lastCommand; },
     get lastReply() { prune(); return state.lastReply; },
     get size() { prune(); return state.entries.length; },

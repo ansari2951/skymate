@@ -25,6 +25,7 @@ const { needsApproval, validateAiAction, validateRouterStep } = require("./guard
 const { createConfigStore } = require("./config");
 const { planNextAction, testConnection, askChat, transcribeAudioWithGemini, voiceToCommandWithGemini, routeCommandDetailed } = require("./ai");
 const { listLanguages } = require("./languages");
+const { searchYouTubeVideos, extractYouTubeSearchQuery } = require("./youtube");
 const { createBrainMemory } = require("./brain-memory");
 const { createReminderManager } = require("./reminders");
 const { checkForUpdates } = require("./updates");
@@ -495,9 +496,54 @@ async function executeAction(action) {
     case "open_app":
       await win.openApp(action.app);
       return `Opened ${action.app}`;
-    case "open_url":
+    case "open_url": {
       await win.openUrl(action.url);
+      const ytQ = extractYouTubeSearchQuery(action.url);
+      if (ytQ) {
+        searchYouTubeVideos(ytQ, { limit: 8 })
+          .then((videos) => { if (videos.length) memory.setYouTubeResults(ytQ, videos); })
+          .catch(() => {});
+      }
       return `Opened ${action.url}`;
+    }
+    case "play_youtube": {
+      const idx = Math.max(1, Math.min(10, Number(action.index) || 1));
+      const query = String(action.query || "").trim();
+      let videos = [];
+      if (!query) {
+        const cached = memory.getYouTubeResults();
+        if (cached.results.length >= idx) {
+          const picked = cached.results[idx - 1];
+          await win.openUrl(picked.url);
+          return `Chala raha hoon (#${idx}): ${picked.title}`;
+        }
+        if (cached.query) {
+          try {
+            videos = await searchYouTubeVideos(cached.query, { limit: 8 });
+            if (videos.length) memory.setYouTubeResults(cached.query, videos);
+          } catch {}
+        } else {
+          return "Pehle kisi song ka naam batayein ya YouTube pe search karein.";
+        }
+      } else {
+        try {
+          videos = await searchYouTubeVideos(query, { limit: 8 });
+          if (videos.length) memory.setYouTubeResults(query, videos);
+        } catch (err) {
+          const fallbackUrl = `https://www.youtube.com/results?search_query=${encodeURIComponent(query)}`;
+          await win.openUrl(fallbackUrl);
+          return `YouTube results khol diye (${err.message}).`;
+        }
+      }
+      if (!videos.length) {
+        const q = query || memory.lastYoutubeQuery;
+        if (q) await win.openUrl(`https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`);
+        return `YouTube pe "${q || "song"}" ka direct link nahi mila, search khol diya.`;
+      }
+      const picked = videos[idx - 1] || videos[0];
+      await win.openUrl(picked.url);
+      return `Chala raha hoon: ${picked.title}`;
+    }
     case "click":
     case "double_click":
     case "right_click":
@@ -512,7 +558,6 @@ async function executeAction(action) {
     case "type_text":
       await win.typeText(action.text);
       return `Typed "${action.text.slice(0, 40)}"`;
-    case "press":
     case "hotkey":
     case "press":
       await win.sendKeys(action.keys);
@@ -929,12 +974,12 @@ async function runCommand(rawInput, preRoutedPlan = null) {
         if (action.type === "open_url" && /google\.com/i.test(action.url)) lastSite = "google";
         if (action.type === "arrange_window" && action.target) lastApp = action.target;
         const msgText =
-          ["battery_status", "wifi_status", "clipboard_read", "clipboard_ai", "ai_chat", "latest_screenshot", "run_doctor", "remember_fact", "forget_fact", "list_memory", "clear_memory", "teach_alias", "done"].includes(action.type)
+          ["battery_status", "wifi_status", "clipboard_read", "clipboard_ai", "ai_chat", "latest_screenshot", "run_doctor", "remember_fact", "forget_fact", "list_memory", "clear_memory", "teach_alias", "play_youtube", "done"].includes(action.type)
             ? result
             : action.label || result;
         lastReplyText = msgText || lastReplyText;
         addLog(["clipboard_ai", "ai_chat", "list_memory", "done"].includes(action.type) ? "assistant" : "action", msgText);
-        if (["battery_status", "wifi_status", "clipboard_read", "clipboard_ai", "ai_chat", "list_memory", "remember_fact", "teach_alias", "done"].includes(action.type)) {
+        if (["battery_status", "wifi_status", "clipboard_read", "clipboard_ai", "ai_chat", "list_memory", "remember_fact", "teach_alias", "play_youtube", "done"].includes(action.type)) {
           emit("reply", { text: msgText, kind: action.type });
         }
         setStatus("done", action.type === "run_doctor" ? "System Doctor complete (Activity dekhein)" : msgText, { step: i + 1, totalSteps: total });

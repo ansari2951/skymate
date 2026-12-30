@@ -89,6 +89,7 @@ function validateAiAction(action) {
 const allowedRouterTypes = new Set([
   "open_app",
   "open_url",
+  "play_youtube",
   "arrange_window",
   "type_text",
   "hotkey",
@@ -137,6 +138,17 @@ function validateRouterStep(step) {
       }
     } catch {
       return { valid: false, error: "Invalid URL." };
+    }
+  }
+  if (step.type === "play_youtube") {
+    if (step.index !== undefined) {
+      const n = Number(step.index);
+      if (!Number.isInteger(n) || n < 1 || n > 10) {
+        return { valid: false, error: "YouTube result index must be 1-10." };
+      }
+    }
+    if (step.query !== undefined && typeof step.query !== "string") {
+      return { valid: false, error: "play_youtube query must be a string." };
     }
   }
   if (step.type === "open_folder" && !allowedFolders.has(String(step.folder || "").toLowerCase())) {
