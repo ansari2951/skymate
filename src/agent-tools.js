@@ -211,11 +211,19 @@ function resolveSafeUserPath(rawPath) {
   const home = os.homedir();
   const input = String(rawPath || "").trim();
   if (!input) return path.join(home, "SkyMate-Files");
-  const lower = input.toLowerCase();
-  if (lower === "desktop") return path.join(home, "Desktop");
-  if (lower === "documents") return path.join(home, "Documents");
-  if (lower === "downloads") return path.join(home, "Downloads");
-  if (lower === "pictures") return path.join(home, "Pictures");
+  const norm = input.replace(/\\/g, "/").replace(/^\.\//, "");
+  const lower = norm.toLowerCase();
+  const topFolders = [
+    ["desktop", "Desktop"],
+    ["documents", "Documents"],
+    ["downloads", "Downloads"],
+    ["pictures", "Pictures"],
+    ["skymate-files", "SkyMate-Files"],
+  ];
+  for (const [key, real] of topFolders) {
+    if (lower === key) return path.join(home, real);
+    if (lower.startsWith(key + "/")) return path.resolve(home, real, norm.slice(key.length + 1));
+  }
   const expanded = input.startsWith("~") ? path.join(home, input.slice(1)) : input;
   return path.resolve(path.isAbsolute(expanded) ? expanded : path.join(home, "SkyMate-Files", expanded));
 }
@@ -277,6 +285,82 @@ function writeFileSafe(filePath, content) {
   }
 }
 
+function createDirSafe(dirPath) {
+  const target = resolveSafeUserPath(dirPath);
+  if (!isAllowedUserPath(target)) return { ok: false, error: "Can only create folders inside Desktop, Documents, Downloads, Pictures, or SkyMate-Files." };
+  try {
+    fs.mkdirSync(target, { recursive: true });
+    return { ok: true, dir: target };
+  } catch (err) {
+    return { ok: false, error: err.message };
+  }
+}
+
+function findFilesSafe(query, dirPath = "", { maxResults = 25, maxDepth = 3 } = {}) {
+  const q = String(query || "").toLowerCase().trim();
+  const roots = dirPath
+    ? [resolveSafeUserPath(dirPath)]
+    : ["Desktop", "Documents", "Downloads", "Pictures", "SkyMate-Files"].map(resolveSafeUserPath);
+  const matches = [];
+
+  function walk(dir, depth) {
+    if (depth > maxDepth || matches.length >= maxResults) return;
+    if (!isAllowedUserPath(dir) || !fs.existsSync(dir)) return;
+    let entries;
+    try { entries = fs.readdirSync(dir, { withFileTypes: true }); } catch { return; }
+    for (const ent of entries) {
+      if (matches.length >= maxResults) break;
+      const full = path.join(dir, ent.name);
+      if (BLOCKED_FILE_RE.test(full)) continue;
+      if (ent.isDirectory()) {
+        if (!/^(node_modules|\.git|dist|build)$/i.test(ent.name)) walk(full, depth + 1);
+      } else {
+        if (!q || ent.name.toLowerCase().includes(q)) {
+          try {
+            const st = fs.statSync(full);
+            matches.push({ path: full, name: ent.name, sizeKB: Math.round(st.size / 1024) });
+          } catch {
+            matches.push({ path: full, name: ent.name });
+          }
+        }
+      }
+    }
+  }
+
+  for (const r of roots) walk(r, 0);
+  return { ok: true, query: q, count: matches.length, files: matches };
+}
+
+function getSystemSnapshot() {
+  const totalGb = (os.totalmem() / (1024 ** 3)).toFixed(1);
+  const freeGb = (os.freemem() / (1024 ** 3)).toFixed(1);
+  const cpus = os.cpus() || [];
+  let disk = null;
+  try {
+    const driveRoot = process.platform === "win32" ? `${os.homedir().slice(0, 2)}\\` : "/";
+    const st = fs.statfsSync?.(driveRoot);
+    if (st) {
+      disk = {
+        drive: driveRoot,
+        totalGb: ((st.blocks * st.bsize) / (1024 ** 3)).toFixed(1),
+        freeGb: ((st.bavail * st.bsize) / (1024 ** 3)).toFixed(1),
+      };
+    }
+  } catch {}
+  return {
+    ok: true,
+    platform: `${os.platform()} ${os.release()}`,
+    hostname: os.hostname(),
+    username: os.userInfo?.().username || "",
+    cpuModel: cpus[0]?.model || "unknown",
+    cpuCores: cpus.length,
+    ramTotalGb: totalGb,
+    ramFreeGb: freeGb,
+    uptimeHours: (os.uptime() / 3600).toFixed(1),
+    disk,
+  };
+}
+
 function buildGmailComposeUrl({ to = "", subject = "", body = "" }) {
   const params = new URLSearchParams();
   params.set("view", "cm");
@@ -315,6 +399,9 @@ module.exports = {
   listDirSafe,
   readFileSafe,
   writeFileSafe,
+  createDirSafe,
+  findFilesSafe,
+  getSystemSnapshot,
   buildGmailComposeUrl,
   formatDraftCard,
 };

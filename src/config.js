@@ -21,6 +21,7 @@ const defaults = {
   models: defaultModels(),
   customBaseUrl: "",
   approvalMode: "matters",
+  agentFirstMode: true,
   guideOnly: false,
   actionPacing: "balanced",
   excludedApps: defaultExcludedApps,
@@ -86,6 +87,7 @@ function createConfigStore(userDataDir, safeStorage) {
       models: cfg.models,
       customBaseUrl: cfg.customBaseUrl || "",
       approvalMode: cfg.approvalMode,
+      agentFirstMode: cfg.agentFirstMode !== false,
       guideOnly: Boolean(cfg.guideOnly),
       actionPacing: ["fast", "balanced", "deliberate"].includes(cfg.actionPacing) ? cfg.actionPacing : "balanced",
       excludedApps: normalizeExcludedApps(cfg.excludedApps ?? defaultExcludedApps),
@@ -145,6 +147,7 @@ function createConfigStore(userDataDir, safeStorage) {
     if (input.approvalMode && ["all", "matters", "never"].includes(input.approvalMode)) {
       cfg.approvalMode = input.approvalMode;
     }
+    if (typeof input.agentFirstMode === "boolean") cfg.agentFirstMode = input.agentFirstMode;
     if (typeof input.guideOnly === "boolean") cfg.guideOnly = input.guideOnly;
     if (input.actionPacing && ["fast", "balanced", "deliberate"].includes(input.actionPacing)) {
       cfg.actionPacing = input.actionPacing;

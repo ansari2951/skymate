@@ -19,12 +19,16 @@ const {
   listDirSafe,
   readFileSafe,
   writeFileSafe,
+  createDirSafe,
+  findFilesSafe,
+  getSystemSnapshot,
   buildGmailComposeUrl,
   formatDraftCard,
   resolveSafeUserPath,
 } = require("./agent-tools");
 const {
   isAgentGoal,
+  shouldRouteToAgentFirst,
   isDraftApprovalCommand,
   isDraftCancelCommand,
   isDraftRevisionCommand,
@@ -838,11 +842,25 @@ function stopTask(silent = false) {
 }
 
 async function executeAgentTool(action, args, sessionCfg, signal) {
-  const blockedInGuide = new Set(["write_file", "open_url", "play_youtube", "open_app", "run_shell", "clipboard_write", "browser_click", "browser_fill"]);
+  const blockedInGuide = new Set([
+    "write_file", "create_dir", "open_url", "play_youtube", "open_app",
+    "run_shell", "clipboard_write", "browser_click", "browser_fill",
+    "desktop_click", "desktop_type", "desktop_hotkey", "desktop_scroll", "arrange_window",
+  ]);
   if (sessionCfg.guideOnly && blockedInGuide.has(action)) {
     return { ok: false, error: `Guide-only mode blocked tool "${action}".` };
   }
   switch (action) {
+    case "system_info": {
+      const snap = getSystemSnapshot();
+      let battery = "";
+      let wifi = "";
+      if (process.platform === "win32") {
+        try { battery = await win.getBatteryStatus?.() || ""; } catch {}
+        try { wifi = await win.getWifiStatus?.() || ""; } catch {}
+      }
+      return { ...snap, battery, wifi };
+    }
     case "extract_company_contacts":
       return await extractCompanyContacts(args.urlOrDomain || args.url || args.domain || "", { signal });
     case "fetch_webpage":
@@ -851,6 +869,10 @@ async function executeAgentTool(action, args, sessionCfg, signal) {
       return await wikiResearch(args.query || "", { signal });
     case "list_dir":
       return listDirSafe(args.dirPath || args.path || "Downloads");
+    case "find_files":
+      return findFilesSafe(args.query || "", args.dirPath || "");
+    case "create_dir":
+      return createDirSafe(args.dirPath || args.path || "");
     case "read_file":
       return readFileSafe(args.filePath || args.path || "");
     case "write_file": {
@@ -869,6 +891,91 @@ async function executeAgentTool(action, args, sessionCfg, signal) {
     case "clipboard_write":
       clipboard.writeText(String(args.text || ""));
       return { ok: true, length: String(args.text || "").length };
+    case "inspect_screen": {
+      let fgTitle = "";
+      if (process.platform === "win32" && typeof win.getActiveWindowTitle === "function") {
+        try { fgTitle = await win.getActiveWindowTitle(); } catch {}
+      }
+      const blocked = isExcludedWindow(fgTitle, sessionCfg.excludedApps);
+      if (blocked) return { ok: false, error: `Sensitive app excluded: "${blocked}"` };
+      const shot = await captureScreen();
+      let uiControls = [];
+      if (process.platform === "win32") {
+        try { uiControls = await listControls("", 2500); } catch {}
+      }
+      const apiKey = configStore.getApiKey(sessionCfg.provider);
+      const vision = await planNextAction({
+        provider: sessionCfg.provider,
+        apiKey,
+        model: sessionCfg.models[sessionCfg.provider],
+        customBaseUrl: sessionCfg.customBaseUrl,
+        goal: args.question || "Describe what is currently visible on screen and identify key buttons.",
+        imageBase64: shot.jpegBase64,
+        screenWidth: shot.width,
+        screenHeight: shot.height,
+        activeWindow: fgTitle,
+        uiControls,
+        language: sessionCfg.language,
+        signal,
+      });
+      return {
+        ok: true,
+        activeWindow: fgTitle,
+        screenSize: { width: shot.width, height: shot.height },
+        controls: uiControls.slice(0, 20),
+        vision,
+      };
+    }
+    case "desktop_click": {
+      let x = Number(args.x);
+      let y = Number(args.y);
+      if (process.platform === "win32" && args.target && (!Number.isFinite(x) || !Number.isFinite(y))) {
+        const ctrls = await listControls(args.target, 2500).catch(() => []);
+        const hit = findBestControl(ctrls, args.target);
+        if (!hit) return { ok: false, error: `Control "${args.target}" not found on active window.` };
+        x = hit.x;
+        y = hit.y;
+      }
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return { ok: false, error: "Need numeric x,y or matching target name." };
+      const clickType = args.button === "double" ? "double_click" : args.button === "right" ? "right_click" : "click";
+      const actionObj = { type: clickType, x, y, target: args.target || "" };
+      const approval = needsApproval(actionObj, sessionCfg.approvalMode);
+      if (approval.ask) {
+        const ok = await askUserApproval(actionObj, approval.risk);
+        if (!ok) return { ok: false, error: "User denied click action." };
+      }
+      await yieldFocusToActiveApp(clickType);
+      await executeAction(actionObj);
+      return { ok: true, clicked: { x, y, target: args.target || "" } };
+    }
+    case "desktop_type": {
+      await yieldFocusToActiveApp("type_text");
+      const res = await executeAction({ type: "type_text", text: String(args.text || "") });
+      return { ok: true, result: res };
+    }
+    case "desktop_hotkey": {
+      await yieldFocusToActiveApp("hotkey");
+      const res = await executeAction({ type: "hotkey", keys: String(args.keys || "") });
+      return { ok: true, result: res };
+    }
+    case "desktop_scroll": {
+      await yieldFocusToActiveApp("scroll");
+      const res = await executeAction({ type: "scroll", direction: args.direction || "down", amount: args.amount || 5 });
+      return { ok: true, result: res };
+    }
+    case "arrange_window": {
+      const res = await executeAction({
+        type: "arrange_window",
+        op: args.op || "maximize",
+        target: args.target || "",
+        secondTarget: args.secondTarget || "",
+      });
+      return { ok: true, result: res };
+    }
+    case "screenshot": {
+      const res = await executeAction({ type: "screenshot" });
+      return { ok: true, result: res };
+    }
     case "save_email_draft": {
       const draft = memory.saveDraft({
         to: args.to || "",
@@ -889,6 +996,8 @@ async function executeAgentTool(action, args, sessionCfg, signal) {
       return await browserAgent.click(args || {});
     case "browser_fill":
       return await browserAgent.fill(args || {});
+    case "browser_scroll":
+      return await browserAgent.scroll(args.direction || "down", args.amount || 550);
     case "open_url": {
       if (!/^https?:\/\//i.test(String(args.url || ""))) return { ok: false, error: "Only http/https URLs allowed." };
       await executeAction({ type: "open_url", url: args.url });
@@ -905,6 +1014,10 @@ async function executeAgentTool(action, args, sessionCfg, signal) {
     case "remember_fact": {
       const saved = memory.rememberFact(args.fact || "");
       return { ok: Boolean(saved), saved };
+    }
+    case "forget_fact": {
+      const res = memory.forgetFact(args.query || "");
+      return { ok: true, ...res };
     }
     case "set_reminder": {
       const ms = Math.max(1000, Math.min(24 * 60 * 60 * 1000, Number(args.ms) || 60000));
@@ -942,13 +1055,18 @@ async function runAgentGoal(goal, sessionCfg, signal, myRevision) {
     throw new Error(`${providerInfo.name} API key missing hai. Connections mein jaakar key add karo.`);
   }
   const snap = memory.buildContextSnapshot();
+  let activeWindow = "";
+  if (process.platform === "win32" && typeof win.getActiveWindowTitle === "function") {
+    try { activeWindow = await win.getActiveWindowTitle(); } catch {}
+  }
   addLog("system", `Agent mode started: "${goal}"`);
   const result = await runAgentLoop({
     goal,
-    maxSteps: 7,
+    maxSteps: 10,
     language: sessionCfg.language,
     memoryFacts: snap.facts,
     localTime: snap.localTime,
+    activeWindow,
     signal,
     callModel: ({ systemPrompt, userText, signal: s }) =>
       callJsonModel({
@@ -1142,6 +1260,12 @@ async function runCommand(rawInput, preRoutedPlan = null) {
       : understandIntent(resolvedInput);
     if (wfMatch?.found) {
       addLog("system", `Workflow "${wfMatch.workflow.name}" (${wfMatch.expandedSteps.length} steps)`);
+    }
+
+    // 0b-2. Universal Agent-First routing!
+    // Only tiny 0ms reflexes stay local; ANY open-ended, complex, or multi-step goal goes to the 30+ tool ReAct Agent!
+    if (!wfMatch?.found && shouldRouteToAgentFirst(resolvedInput, localActions, { agentFirstMode: sessionCfg.agentFirstMode !== false })) {
+      return await runAgentGoal(resolvedInput, sessionCfg, signal, myRevision);
     }
 
     // 0c. Handle repeat_last cleanly without recursion

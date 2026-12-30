@@ -13,9 +13,13 @@ const {
   isAllowedUserPath,
   buildGmailComposeUrl,
   formatDraftCard,
+  createDirSafe,
+  findFilesSafe,
+  getSystemSnapshot,
 } = require("../src/agent-tools");
 const {
   isAgentGoal,
+  shouldRouteToAgentFirst,
   isDraftApprovalCommand,
   isDraftCancelCommand,
   isDraftRevisionCommand,
@@ -696,4 +700,44 @@ test("v5.0.0 female neural TTS, Gmail SMTP framing & mock send, Chrome CDP helpe
   assert.ok(typeof findBrowserExecutable() === "string");
   assert.equal(detectCaptchaSignal("Please verify you are human", "https://example.com"), true);
   assert.equal(detectCaptchaSignal("Welcome to IANA contact page", "https://iana.org/contact"), false);
+});
+
+test("v6.0.0 universal Agent-First routing and real system/file tools", () => {
+  const os = require("node:os");
+  const path = require("node:path");
+  const fs = require("node:fs");
+
+  // Agent-First keeps tiny 0ms reflexes local while sending ALL open-ended goals to the ReAct Agent!
+  assert.equal(shouldRouteToAgentFirst("Chrome kholo", [{ type: "open_app", app: "chrome" }], { agentFirstMode: true }), false);
+  assert.equal(shouldRouteToAgentFirst("Barbaad song lagao", [{ type: "play_youtube", query: "barbaad", index: 1 }], { agentFirstMode: true }), false);
+  assert.equal(shouldRouteToAgentFirst("scroll down", [{ type: "scroll", direction: "down" }], { agentFirstMode: true }), false);
+  assert.equal(shouldRouteToAgentFirst("500 ka 18%", [{ type: "done", reply: "500 ka 18% = 90" }], { agentFirstMode: true }), false);
+  assert.equal(shouldRouteToAgentFirst("SkyMate tum kya kya kar sakte ho?", null, { agentFirstMode: true }), true);
+  assert.equal(shouldRouteToAgentFirst("Mere laptop ki RAM aur disk check karke Desktop pe report save karo", null, { agentFirstMode: true }), true);
+  assert.equal(shouldRouteToAgentFirst("Notepad kholo aur aaj ke 5 tasks ki checklist bana ke save karo", [{ type: "open_app" }, { type: "type_text" }], { agentFirstMode: true }), true);
+  assert.equal(shouldRouteToAgentFirst("random question about coding", null, { agentFirstMode: false }), false);
+
+  // Real system info snapshot
+  const sys = getSystemSnapshot();
+  assert.equal(sys.ok, true);
+  assert.ok(Number(sys.ramTotalGb) > 0);
+  assert.ok(sys.cpuCores >= 1);
+
+  // Safe create_dir + find_files inside SkyMate-Files (no double folder nesting!)
+  const { resolveSafeUserPath } = require("../src/agent-tools");
+  assert.equal(resolveSafeUserPath("SkyMate-Files/report.txt"), path.join(os.homedir(), "SkyMate-Files", "report.txt"));
+  assert.equal(resolveSafeUserPath("Desktop/notes.txt"), path.join(os.homedir(), "Desktop", "notes.txt"));
+  assert.equal(resolveSafeUserPath("Downloads/a.pdf"), path.join(os.homedir(), "Downloads", "a.pdf"));
+  const testFolderName = `SkyMate-Files/_v6_test_${Date.now()}`;
+  const created = createDirSafe(testFolderName);
+  assert.equal(created.ok, true);
+  try {
+    const sampleFile = path.join(created.dir, "hello-report.txt");
+    fs.writeFileSync(sampleFile, "ok", "utf8");
+    const found = findFilesSafe("hello-report", testFolderName);
+    assert.equal(found.ok, true);
+    assert.equal(found.count, 1);
+  } finally {
+    fs.rmSync(created.dir, { recursive: true, force: true });
+  }
 });

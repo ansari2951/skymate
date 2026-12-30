@@ -4,7 +4,7 @@
 
 <br /><br />
 
-[![Release](https://img.shields.io/badge/release-v5.1.0-52c7a4?style=flat-square)](releases/v5.1.0.md)
+[![Release](https://img.shields.io/badge/release-v6.0.0-52c7a4?style=flat-square)](releases/v6.0.0.md)
 [![OS](https://img.shields.io/badge/OS-Windows%20%7C%20macOS%20%7C%20Linux-2563eb?style=flat-square)](#download--releases)
 [![Electron](https://img.shields.io/badge/Electron-35-47848F?style=flat-square&logo=electron&logoColor=white)](https://www.electronjs.org/)
 [![LinkedIn](https://img.shields.io/badge/Connect-LinkedIn-0A66C2?style=flat-square&logo=linkedin&logoColor=white)](https://www.linkedin.com/in/faizan-seo-outreach/)
@@ -14,7 +14,9 @@
 
 ---
 
-## What you can do in v5.0.0
+## What you can do in v6.0.0
+
+- **Universal Agent-First Mode (NEW in v6.0.0 · 30+ Tools!)** — No longer limited to saved commands! In **Agent-First Mode** (ON by default), any non-trivial goal goes directly to the autonomous ReAct Agent equipped with **30+ real tools**: `system_info` (real CPU/RAM/Disk/Battery/Wi-Fi), `find_files`, `create_dir`, `list_dir`, `read_file`, `write_file`, `extract_company_contacts`, `fetch_webpage`, `wiki_research`, `browser_open/snapshot/click/fill/scroll` (real Chrome DOM!), `inspect_screen` (live screenshot + UI Automation!), `desktop_click/type/hotkey/scroll`, `arrange_window`, `play_youtube`, `save_email_draft`, `list_drafts`, `remember_fact`, `forget_fact`, `set_reminder`, and approval-gated `run_shell`!
 
 - **Neural Woman/Girl Voice + Direct Gmail SMTP + Real Chrome CDP Automation (NEW in v5.0.0)** — Natural Gemini neural female voice (`Aoede`, `Leda`, `Kore`, `Zephyr` — plus offline **Microsoft Zira Female** fallback!), **direct background Gmail SMTP send** after your approval (App Password encrypted with DPAPI), and **zero-dependency Chrome DevTools DOM automation** (`browser_open`, `browser_snapshot`, `browser_click`, `browser_fill`) with CAPTCHA stop-guard!
 

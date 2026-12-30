@@ -109,6 +109,7 @@ function syncConnectionForm() {
     ? "(No key required)"
     : "(Not set)";
   $("approval-select").value = currentConfig.approvalMode;
+  if ($("agent-first-toggle")) $("agent-first-toggle").checked = currentConfig.agentFirstMode !== false;
   $("guide-only-toggle").checked = Boolean(currentConfig.guideOnly);
   $("pacing-select").value = currentConfig.actionPacing || "balanced";
   $("excluded-apps-input").value = (currentConfig.excludedApps || []).join(", ");
@@ -564,6 +565,7 @@ $("save-conn-btn").addEventListener("click", async () => {
       customBaseUrl: $("custom-url-input").value.trim(),
       apiKey: apiKey || undefined,
       approvalMode,
+      agentFirstMode: $("agent-first-toggle") ? $("agent-first-toggle").checked : true,
       guideOnly: $("guide-only-toggle").checked,
       actionPacing: $("pacing-select").value,
       excludedApps: $("excluded-apps-input").value,

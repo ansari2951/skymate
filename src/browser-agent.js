@@ -287,6 +287,13 @@ function createBrowserAgent({ port = DEFAULT_PORT, profileDir } = {}) {
     });
   }
 
+  async function scroll(direction = "down", amount = 550) {
+    const dy = (String(direction).toLowerCase() === "up" ? -1 : 1) * Math.max(100, Math.min(2000, Number(amount) || 550));
+    return await withPageCdp(async ({ evaluate }) => {
+      return await evaluate(`(() => { window.scrollBy(0, ${dy}); return { ok: true, scrollY: Math.round(window.scrollY), maxScroll: Math.round(document.documentElement.scrollHeight) }; })()`);
+    });
+  }
+
   async function close() {
     if (proc) {
       try { proc.kill(); } catch {}
@@ -294,7 +301,7 @@ function createBrowserAgent({ port = DEFAULT_PORT, profileDir } = {}) {
     }
   }
 
-  return { ensureBrowser, openUrl, snapshot, click, fill, close };
+  return { ensureBrowser, openUrl, snapshot, click, fill, scroll, close };
 }
 
 module.exports = {
