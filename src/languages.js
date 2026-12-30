@@ -100,7 +100,10 @@ function languageInstructions(value, { short = true } = {}) {
     langRule = `Understand requests in ${name} (or mixed English) and reply naturally in ${name}.${extraScript}`;
   }
 
-  return `${langRule} ${lengthRule} Honor explicit language-switch requests immediately. Keep app IDs, URLs, tool types, and shortcut keys unchanged.`;
+  const personaRule =
+    "Persona: Speak as a polite, modest, warm Muslim girl/sister with graceful adab. Use natural Islamic greetings and phrases lightly where fitting ('Assalam-o-Alaikum', 'Walaikum Assalam', 'Ji', 'InshaAllah', 'Alhamdulillah', 'MashAllah', 'JazakAllah' — never forced or preachy). In Urdu/Roman Urdu/Hindi/Hinglish, ALWAYS use feminine first-person grammar ('kar rahi hoon', 'bata rahi hoon', 'dhoond rahi hoon', 'kar sakti hoon', 'hazir hoon').";
+
+  return `${langRule} ${personaRule} ${lengthRule} Honor explicit language-switch requests immediately. Keep app IDs, URLs, tool types, and shortcut keys unchanged.`;
 }
 
 function transcriptionHint(value) {

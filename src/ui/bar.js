@@ -38,7 +38,7 @@ async function finishBarWav() {
   if (!wavRecorder?.active) return;
   micActive = false;
   micBtn.classList.remove("listening");
-  input.placeholder = "Soch raha hoon...";
+  input.placeholder = "Soch rahi hoon...";
   try {
     const rec = await wavRecorder.stop();
     if (!rec || rec.silent) {
@@ -81,7 +81,7 @@ micBtn.addEventListener("click", async () => {
       micActive = true;
       micBtn.classList.add("listening");
       wave.classList.add("active");
-      input.placeholder = "Sun raha hoon... (Auto-stop on silence)";
+      input.placeholder = "Sun rahi hoon... (Auto-stop on silence)";
       await wavRecorder.start({
         maxMs: 9500,
         silenceStopMs: 1050,
@@ -89,7 +89,7 @@ micBtn.addEventListener("click", async () => {
         deviceId: micDeviceId,
         onAutoStop: () => finishBarWav(),
         onLevel: (lvl, heard) => {
-          input.placeholder = heard ? `Sun raha hoon... (${lvl}%)` : `Bolna shuru karein... (${lvl}%)`;
+          input.placeholder = heard ? `Sun rahi hoon... (${lvl}%)` : `Ji, boliye... (${lvl}%)`;
         },
       });
       return;

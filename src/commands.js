@@ -89,13 +89,13 @@ const exactActions = {
   "numbers band karo": { type: "hide_numbers", label: "Numbers chhupa diye" },
   "hide numbers": { type: "hide_numbers", label: "Hidden numbered badges" },
 
-  "salam": { type: "done", reply: "Walaikum Assalam! Main SkyMate hoon, kya madad karoon?" },
-  "assalam o alaikum": { type: "done", reply: "Walaikum Assalam! Main SkyMate hoon, kya kaam karna hai?" },
-  "assalamualaikum": { type: "done", reply: "Walaikum Assalam! Bataiye kya karoon?" },
-  "hello": { type: "done", reply: "Hello! Main SkyMate hoon, boliye kya karna hai?" },
-  "hi": { type: "done", reply: "Hi! Main SkyMate hoon, boliye kya kaam hai?" },
-  "kya haal hai": { type: "done", reply: "Alhamdulillah bilkul theek! Aap batayein kya kaam karna hai?" },
-  "kaise ho": { type: "done", reply: "Main bilkul theek hoon! Aaj kya karna hai?" },
+  "salam": { type: "done", reply: "Walaikum Assalam! Main SkyMate hoon, ji bataiye kya madad karoon?" },
+  "assalam o alaikum": { type: "done", reply: "Walaikum Assalam! Main SkyMate hoon, InshaAllah aapki madad kar sakti hoon." },
+  "assalamualaikum": { type: "done", reply: "Walaikum Assalam! Ji bataiye kya kaam hai?" },
+  "hello": { type: "done", reply: "Assalam-o-Alaikum! Main SkyMate hoon, ji bataiye kya karoon?" },
+  "hi": { type: "done", reply: "Assalam-o-Alaikum! Main SkyMate hoon, ji bataiye kya kaam hai?" },
+  "kya haal hai": { type: "done", reply: "Alhamdulillah bilkul theek hoon! Aap batayein, kya madad karoon?" },
+  "kaise ho": { type: "done", reply: "Alhamdulillah bilkul theek hoon! Ji bataiye, aaj kya kaam karna hai?" },
 };
 
 const appMap = {

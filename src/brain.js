@@ -402,8 +402,8 @@ function understandIntent(rawInput) {
   const meaningful = tokens.filter((t) => !stopWords.has(t));
 
   // 2. Greetings / Time / Date / Help (short commands only)
-  if (tokens.length <= 5 && /^(?:salam|salaam|slm|assalam|assalamualaikum|aoa|hi|hello|hey|kya haal hai|kaise ho|who are you|tum kaun ho)/i.test(lower)) {
-    return [{ type: "done", reply: "Walaikum Assalam! Main SkyMate hoon — boliye kya kaam karna hai?" }];
+  if (tokens.length <= 5 && /^(?:salam|salaam|slm|assalam|assalamualaikum|aoa|hi|hello|hey|kya haal hai|kaise ho|kaisi ho|who are you|tum kaun ho)/i.test(lower)) {
+    return [{ type: "done", reply: "Walaikum Assalam! Main SkyMate hoon — Alhamdulillah theek hoon, ji bataiye kya madad karoon?" }];
   }
   if (/\b(time kya|what time|current time|waqt kya|kitne baje)\b/i.test(lower) || lower === "time") {
     return [{ type: "done", reply: `Abhi time hai: ${new Date().toLocaleTimeString()}` }];
@@ -414,7 +414,7 @@ function understandIntent(rawInput) {
   if (/^(?:help|madad|kya kar sakte ho)$/i.test(lower)) {
     return [{
       type: "done",
-      reply: "Main apps khol sakta hoon, YouTube/Google search, window tiling, math & unit conversion, reminders, clipboard, long-term memory ('yaad rakho...'), custom shortcuts ('jab main X boloon to Y karo'), multi-turn chat, aur AI Vision screen tasks kar sakta hoon!",
+      reply: "Assalam-o-Alaikum! Main apps khol sakti hoon, YouTube songs direct play kar sakti hoon, company emails dhoond kar draft bana sakti hoon (aapki approval ke baad send), Chrome automate kar sakti hoon, math/conversions, reminders, aur 88 languages mein madad kar sakti hoon!",
     }];
   }
 
@@ -437,8 +437,8 @@ function understandIntent(rawInput) {
       query: meaningfulQuery,
       index: ordinalIdx,
       label: meaningfulQuery
-        ? `YouTube pe "${meaningfulQuery}" ka #${ordinalIdx} chala raha hoon`
-        : `YouTube result #${ordinalIdx} chala raha hoon`,
+        ? `Ji, YouTube pe "${meaningfulQuery}" ka #${ordinalIdx} chala rahi hoon`
+        : `Ji, YouTube result #${ordinalIdx} chala rahi hoon`,
     }];
   }
 
@@ -454,7 +454,7 @@ function understandIntent(rawInput) {
         type: "play_youtube",
         query: cleanedQuery,
         index: 1,
-        label: `YouTube pe "${cleanedQuery}" chala raha hoon`,
+        label: `Ji, YouTube pe "${cleanedQuery}" chala rahi hoon`,
       }];
     }
   }
@@ -472,7 +472,7 @@ function understandIntent(rawInput) {
       return [{
         type: "open_url",
         url: `https://www.youtube.com/results?search_query=${encodeURIComponent(q)}`,
-        label: `YouTube pe "${q}" search kar raha hoon`,
+        label: `YouTube pe "${q}" search kar rahi hoon`,
       }];
     }
   }
@@ -489,7 +489,7 @@ function understandIntent(rawInput) {
       return [{
         type: "open_url",
         url: `https://www.google.com/search?q=${encodeURIComponent(q)}`,
-        label: `Google pe "${q}" search kar raha hoon`,
+        label: `Google pe "${q}" search kar rahi hoon`,
       }];
     }
   }

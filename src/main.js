@@ -524,7 +524,7 @@ async function executeAction(action) {
         if (cached.results.length >= idx) {
           const picked = cached.results[idx - 1];
           await win.openUrl(picked.url);
-          return `Chala raha hoon (#${idx}): ${picked.title}`;
+          return `Ji, chala rahi hoon (#${idx}): ${picked.title}`;
         }
         if (cached.query) {
           try {
@@ -551,7 +551,7 @@ async function executeAction(action) {
       }
       const picked = videos[idx - 1] || videos[0];
       await win.openUrl(picked.url);
-      return `Chala raha hoon: ${picked.title}`;
+      return `Ji, chala rahi hoon: ${picked.title}`;
     }
     case "click":
     case "double_click":
@@ -1008,7 +1008,7 @@ async function runCommand(rawInput, preRoutedPlan = null) {
   const stepSpacing = pacingDelayMs(sessionCfg.actionPacing);
 
   addLog("user", input);
-  setStatus("working", `Soch raha hoon: "${input}"`);
+  setStatus("working", `Soch rahi hoon: "${input}"`);
 
   try {
     // -1. Human-in-the-loop Email Draft Approval / Cancel / Revision state machine!
@@ -1172,7 +1172,7 @@ async function runCommand(rawInput, preRoutedPlan = null) {
       const providerInfo = getProvider(cfg.provider);
       const apiKey = configStore.getApiKey(cfg.provider);
       if (preRoutedPlan || !providerInfo.requiresKey || apiKey) {
-        if (!preRoutedPlan) setStatus("working", "Soch raha hoon...");
+        if (!preRoutedPlan) setStatus("working", "Soch rahi hoon...");
         try {
           let planRes = preRoutedPlan;
           if (!planRes) {
@@ -1381,7 +1381,7 @@ async function runCommand(rawInput, preRoutedPlan = null) {
         }
       }
 
-      setStatus("working", `Screen dekh raha hoon (step ${step}/${maxSteps})...`, { step, totalSteps: maxSteps });
+      setStatus("working", `Screen dekh rahi hoon (step ${step}/${maxSteps})...`, { step, totalSteps: maxSteps });
 
       const shot = await captureScreen();
       if (signal.aborted || !revisionGuard.isCurrent(myRevision)) break;
@@ -1725,7 +1725,7 @@ app.whenReady().then(() => {
   ipcMain.handle("test-voice", async (_e, requestedVoice) => {
     const cfg = configStore.getPublic();
     const voice = requestedVoice || cfg.ttsVoice || "Aoede";
-    const sample = "Salam Faizan! Main SkyMate hoon, aapki awaaz ab bilkul clear aa rahi hai.";
+    const sample = "Assalam-o-Alaikum Faizan bhai! Alhamdulillah main bilkul theek hoon. Bataiye, InshaAllah main aapki kya madad karoon?";
     stopSpeaking();
     if (voice === "windows_female") {
       speakOfflineFemale(sample, cfg.ttsRate ?? 1);
@@ -1905,7 +1905,7 @@ app.whenReady().then(() => {
     stopSpeaking();
     const resumeWake = Boolean(wakeProc);
     if (resumeWake) stopWakeWord();
-    setStatus("working", "Samajh raha hoon...");
+    setStatus("working", "Samajh rahi hoon...");
     try {
       const model = cfg.models?.gemini || "gemini-3.5-flash-lite";
       const snap = memory.buildContextSnapshot();

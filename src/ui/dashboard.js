@@ -459,7 +459,7 @@ $("mic-btn").addEventListener("click", async () => {
     try {
       isListening = true;
       $("mic-btn").classList.add("listening");
-      updateStatus({ state: "listening", message: "Sun raha hoon... Bol kar ruk jao (auto-stop)" });
+      updateStatus({ state: "listening", message: "Sun rahi hoon... Bol kar ruk jayein (auto-stop)" });
       await wavRecorder.start({
         maxMs: 9500,
         silenceStopMs: 1050,
@@ -470,8 +470,8 @@ $("mic-btn").addEventListener("click", async () => {
           updateStatus({
             state: "listening",
             message: heard
-              ? `Sun raha hoon... (Level ${lvl}%) · Chup hote hi send ho jayega`
-              : `Bolna shuru karein... (Level ${lvl}%)`,
+              ? `Sun rahi hoon... (Level ${lvl}%) · Chup hote hi send ho jayega`
+              : `Ji, bolna shuru karein... (Level ${lvl}%)`,
           });
         },
       });
