@@ -1,20 +1,5 @@
-const {
-  app,
-  BrowserWindow,
-  globalShortcut,
-  ipcMain,
-  desktopCapturer,
-  screen,
-  dialog,
-  Tray,
-  Menu,
-  safeStorage,
-  nativeImage,
-  shell,
-  clipboard,
-  Notification,
-  session,
-} = require("electron");
+const { app, BrowserWindow, globalShortcut, ipcMain, desktopCapturer, screen, dialog, Tray, Menu, safeStorage, nativeImage, shell, clipboard, Notification, session } = require("electron");
+app.commandLine?.appendSwitch?.("autoplay-policy", "no-user-gesture-required");
 const fs = require("node:fs");
 const os = require("node:os");
 const path = require("node:path");
@@ -812,13 +797,22 @@ function speakReply(text) {
       .then((res) => {
         if (mySeq !== ttsPlaySeq) return; // User interrupted or stopped!
         if (res?.ok && res.base64 && dashboardWin && !dashboardWin.isDestroyed()) {
-          dashboardWin.webContents.send("play-tts-audio", { base64: res.base64, mimeType: res.mimeType });
+          dashboardWin.webContents.send("play-tts-audio", {
+            base64: res.base64,
+            mimeType: res.mimeType,
+            text: clean,
+            rate,
+          });
         } else {
+          addLog("system", `Neural voice fallback (${res?.error || "unavailable"}) -> Microsoft Zira`);
           speakOfflineFemale(clean, rate);
         }
       })
-      .catch(() => {
-        if (mySeq === ttsPlaySeq) speakOfflineFemale(clean, rate);
+      .catch((err) => {
+        if (mySeq === ttsPlaySeq) {
+          addLog("system", `Neural voice error (${err.message}) -> Microsoft Zira`);
+          speakOfflineFemale(clean, rate);
+        }
       });
     return;
   }
@@ -1723,6 +1717,38 @@ app.whenReady().then(() => {
   ipcMain.handle("list-providers", () => listPublicProviders());
   ipcMain.handle("list-languages", () => listLanguages());
   ipcMain.handle("list-voices", () => FEMALE_VOICES);
+  ipcMain.handle("tts-playback-failed", (_e, payload) => {
+    addLog("system", `Audio playback fallback (${payload?.error || "error"}) -> Microsoft Zira`);
+    if (payload?.text) speakOfflineFemale(cleanSpeechText(payload.text, 200), Number(payload.rate) || 1);
+    return { ok: true };
+  });
+  ipcMain.handle("test-voice", async (_e, requestedVoice) => {
+    const cfg = configStore.getPublic();
+    const voice = requestedVoice || cfg.ttsVoice || "Aoede";
+    const sample = "Salam Faizan! Main SkyMate hoon, aapki awaaz ab bilkul clear aa rahi hai.";
+    stopSpeaking();
+    if (voice === "windows_female") {
+      speakOfflineFemale(sample, cfg.ttsRate ?? 1);
+      return { ok: true, message: "Playing Microsoft Zira (Offline Female)..." };
+    }
+    const geminiKey = configStore.getApiKey("gemini");
+    if (!geminiKey) {
+      speakOfflineFemale(sample, cfg.ttsRate ?? 1);
+      return { ok: true, message: "Gemini key missing — playing Microsoft Zira (Offline Female)..." };
+    }
+    const res = await synthesizeFemaleVoice({ apiKey: geminiKey, text: sample, voiceName: voice });
+    if (res?.ok && res.base64 && dashboardWin && !dashboardWin.isDestroyed()) {
+      dashboardWin.webContents.send("play-tts-audio", {
+        base64: res.base64,
+        mimeType: res.mimeType,
+        text: sample,
+        rate: cfg.ttsRate ?? 1,
+      });
+      return { ok: true, message: `Playing ${res.voiceName} (${Math.round(res.base64.length / 1024)} KB · ${res.model})` };
+    }
+    speakOfflineFemale(sample, cfg.ttsRate ?? 1);
+    return { ok: true, message: `Gemini TTS (${res?.error}) unavailable — playing Microsoft Zira instead.` };
+  });
   ipcMain.handle("open-coach", () => openCoachWindow());
   ipcMain.handle("open-setup", () => openSetupWindow());
   ipcMain.handle("toggle-island", () => toggleIsland());

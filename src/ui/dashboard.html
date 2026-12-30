@@ -2,7 +2,7 @@
 <html lang="en" data-theme="dark">
 <head>
   <meta charset="UTF-8" />
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; media-src 'self' blob: mediastream:;" />
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self'; img-src 'self' data:; media-src 'self' data: blob: mediastream:;" />
   <title>SkyMate</title>
   <link rel="stylesheet" href="styles.css" />
 </head>
@@ -211,10 +211,12 @@
 
             <div class="row">
               <button id="save-voice-btn" class="primary">Save Voice Settings</button>
+              <button id="test-voice-btn" class="secondary">Test Voice</button>
               <button id="live-btn" class="secondary">Start Gemini Live</button>
               <button id="clear-memory-btn" class="secondary">Clear memory</button>
               <span id="wake-status" class="note">Wake word: Off</span>
             </div>
+            <div id="tts-test-msg" class="note"></div>
             <div id="live-session-msg" class="note">Gemini Live: Off</div>
           </div>
 

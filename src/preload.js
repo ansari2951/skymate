@@ -5,6 +5,8 @@ contextBridge.exposeInMainWorld("awaaz", {
   listProviders: () => ipcRenderer.invoke("list-providers"),
   listLanguages: () => ipcRenderer.invoke("list-languages"),
   listVoices: () => ipcRenderer.invoke("list-voices"),
+  testVoice: (voice) => ipcRenderer.invoke("test-voice", voice),
+  reportTtsError: (payload) => ipcRenderer.invoke("tts-playback-failed", payload),
   openCoach: () => ipcRenderer.invoke("open-coach"),
   openSetup: () => ipcRenderer.invoke("open-setup"),
   toggleIsland: () => ipcRenderer.invoke("toggle-island"),

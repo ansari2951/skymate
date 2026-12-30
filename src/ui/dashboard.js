@@ -642,26 +642,63 @@ $("clear-gmail-btn")?.addEventListener("click", async () => {
   $("gmail-msg").textContent = "Gmail SMTP hata diya gaya (Compose fallback active).";
 });
 
-// Native neural female/girl voice audio playback (barge-in cancelable!)
+// Native neural female/girl voice audio playback (Blob URL + barge-in cancel + Zira fallback!)
 let currentTtsAudio = null;
-window.awaaz.onStopTtsAudio?.(() => {
+let currentTtsUrl = null;
+
+function releaseTtsAudio() {
   if (currentTtsAudio) {
     try { currentTtsAudio.pause(); currentTtsAudio.currentTime = 0; } catch {}
     currentTtsAudio = null;
+  }
+  if (currentTtsUrl) {
+    try { URL.revokeObjectURL(currentTtsUrl); } catch {}
+    currentTtsUrl = null;
+  }
+}
+
+function base64ToBlob(base64, mimeType = "audio/wav") {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
+  return new Blob([bytes], { type: mimeType });
+}
+
+window.awaaz.onStopTtsAudio?.(() => releaseTtsAudio());
+window.awaaz.onPlayTtsAudio?.(async ({ base64, mimeType, text, rate }) => {
+  if (!base64) return;
+  releaseTtsAudio();
+  try {
+    const blob = base64ToBlob(base64, mimeType || "audio/wav");
+    const url = URL.createObjectURL(blob);
+    const audio = new Audio(url);
+    audio.volume = 1.0;
+    currentTtsUrl = url;
+    currentTtsAudio = audio;
+    audio.onended = () => {
+      if (currentTtsAudio === audio) releaseTtsAudio();
+    };
+    audio.onerror = () => {
+      if (currentTtsAudio === audio) releaseTtsAudio();
+      window.awaaz.reportTtsError?.({ error: "Audio decode/element error", text, rate });
+    };
+    await audio.play();
+  } catch (err) {
+    releaseTtsAudio();
+    window.awaaz.reportTtsError?.({ error: err?.message || String(err), text, rate });
   }
 });
-window.awaaz.onPlayTtsAudio?.(({ base64, mimeType }) => {
-  if (!base64) return;
-  if (currentTtsAudio) {
-    try { currentTtsAudio.pause(); currentTtsAudio.currentTime = 0; } catch {}
-    currentTtsAudio = null;
-  }
+
+$("test-voice-btn")?.addEventListener("click", async () => {
+  const out = $("tts-test-msg");
+  const voice = $("tts-voice-select")?.value || "Aoede";
+  if (out) out.textContent = `Testing voice: ${voice}...`;
   try {
-    const audio = new Audio(`data:${mimeType || "audio/wav"};base64,${base64}`);
-    currentTtsAudio = audio;
-    audio.onended = () => { if (currentTtsAudio === audio) currentTtsAudio = null; };
-    audio.play().catch(() => {});
-  } catch {}
+    const res = await window.awaaz.testVoice(voice);
+    if (out) out.textContent = res?.ok ? res.message : `Error: ${res?.error || "failed"}`;
+  } catch (err) {
+    if (out) out.textContent = `Error: ${err.message}`;
+  }
 });
 
 // Clear conversation memory
