@@ -5,6 +5,11 @@
 const { languageInstructions } = require("./languages");
 const { extractJson } = require("./ai");
 const { redactSensitive } = require("./evidence");
+const {
+  validateAndNormalizeToolCall,
+  verifyToolObservation,
+  checkHonestFinish,
+} = require("./agent-verifier");
 
 const AGENT_TOOL_DESCRIPTIONS = [
   '- system_info({}) -> real OS, username, CPU, RAM free/total, disk free/total, uptime, battery & Wi-Fi snapshot.',
@@ -77,39 +82,40 @@ function isAgentGoal(rawInput) {
   return hasOutreach || hasFileAgent || hasSysOrWeb || hasDomain;
 }
 
-// Fast decision helper for Agent-First Mode:
-// Only tiny single-step reflexes stay local; EVERYTHING else goes to the Universal ReAct Agent!
+// Hybrid Command + Agent-First routing:
+// Preserves ALL fast explicit commands (0ms instant!) while sending ANY complex,
+// research, file, email, Chrome DOM, screen, or unknown request to the Verified ReAct Agent!
 function shouldRouteToAgentFirst(rawInput, localActions, { agentFirstMode = true } = {}) {
   const s = String(rawInput || "").trim();
   if (!s) return false;
   if (isAgentGoal(s)) return true;
   if (!agentFirstMode) return false;
 
-  // Always keep ultra-fast explicit reflexes instant (0ms!)
   if (Array.isArray(localActions) && localActions.length > 0) {
-    const t0 = localActions[0].type;
     const fastReflexTypes = new Set([
       "scroll", "hotkey", "press", "show_desktop", "screenshot",
       "open_app", "open_url", "play_youtube", "arrange_window",
-      "show_numbers", "hide_numbers", "click_number",
+      "show_numbers", "hide_numbers", "click_number", "type_text",
       "set_reminder", "remember_fact", "forget_fact", "list_memory", "clear_memory",
       "teach_alias", "battery_status", "wifi_status", "lock_screen",
       "select_region", "clear_region", "run_doctor", "open_folder", "latest_screenshot",
-      "repeat_last",
+      "repeat_last", "clipboard_read",
     ]);
-    // Pure exact greeting / math ("done" with <= 4 words or math reply containing "=") stays instant
-    if (localActions.length === 1 && t0 === "done") {
-      if (s.split(/\s+/).length <= 3 || /\d/.test(s) || /=/.test(localActions[0].reply || "")) return false;
+    // Pure exact greeting / math / time / date stays instant
+    if (localActions.length === 1 && localActions[0].type === "done") {
+      const r = localActions[0].reply || "";
+      if (s.split(/\s+/).length <= 4 || /\d/.test(s) || /=|time hai|date hai/i.test(r)) return false;
     }
-    // Single or clean chained fast reflexes stay instant unless user asked a complex multi-clause research/agent goal
-    const isComplex = s.split(/\s+/).length >= 9 || /\b(aur|and|then|phir|batao|check|save|report|analyze|compare|explain|samjhao|list|draft|email|file|folder)\b/i.test(s);
-    if (!isComplex && localActions.every((a) => fastReflexTypes.has(a.type))) return false;
-    if (localActions.length === 1 && ["play_youtube", "open_app", "scroll", "hotkey", "screenshot"].includes(t0) && s.split(/\s+/).length <= 7) {
+    // Classic clean commands like "Chrome aur Notepad side by side laga do",
+    // "Notepad kholo aur likho Meeting at 10", "battery kitni hai?", "Barbaad song lagao"
+    // stay 0ms instant as long as they don't ask for research/files/reports/analysis!
+    const needsAgentWork = /\b(report|analyze|compare|summarize|explain|samjhao|list files|draft|email|file|folder bana|create folder|save.*file|dhoondo|dhundo|research|website|check kar ke)\b/i.test(s);
+    if (!needsAgentWork && s.split(/\s+/).length <= 12 && localActions.every((a) => fastReflexTypes.has(a.type))) {
       return false;
     }
   }
 
-  // Everything else (natural questions, multi-step tasks, screen queries, free-form requests!) -> Universal Agent!
+  // Everything else (novel, open-ended, multi-tool, screen-inspection goals!) -> Verified Universal Agent!
   return true;
 }
 
@@ -145,6 +151,7 @@ async function runAgentLoop({
   const trace = [];
   const seenCalls = new Set();
   let lastDraft = null;
+  let honestyRetries = 0;
 
   for (let step = 1; step <= maxSteps; step++) {
     if (signal?.aborted) {
@@ -175,16 +182,33 @@ async function runAgentLoop({
     }
 
     const thought = String(parsed?.thought || "").trim();
-    const action = String(parsed?.action || "").trim();
-    const args = parsed?.args && typeof parsed.args === "object" ? parsed.args : {};
-    const statusMsg = String(parsed?.status_msg || thought || action).trim();
+    const rawAction = String(parsed?.action || "").trim();
+    const rawArgs = parsed?.args && typeof parsed.args === "object" ? parsed.args : {};
+    const statusMsg = String(parsed?.status_msg || thought || rawAction).trim();
 
+    // 1. Validate & normalize tool call BEFORE execution!
+    const checked = validateAndNormalizeToolCall(rawAction, rawArgs);
+    if (!checked.valid) {
+      if (onStep) onStep({ step, maxSteps, thought, action: rawAction, args: rawArgs, statusMsg: `Self-check: ${checked.error}` });
+      trace.push({ thought, action: rawAction, args: rawArgs, observation: JSON.stringify({ ok: false, error: checked.error }) });
+      continue;
+    }
+
+    const { action, args } = checked;
     if (onStep) {
       onStep({ step, maxSteps, thought, action, args, statusMsg });
     }
 
-    if (action === "finish" || action === "done" || !action) {
+    // 2. Honesty & verification gate BEFORE accepting finish!
+    if (action === "finish") {
       const reply = String(args.reply || parsed?.reply || thought || "Kaam mukammal ho gaya.").trim();
+      const honesty = checkHonestFinish({ goal, reply, trace, lastDraft });
+      if (!honesty.ok && honestyRetries < 2 && step < maxSteps) {
+        honestyRetries += 1;
+        if (onStep) onStep({ step, maxSteps, thought, action: "verify", args: {}, statusMsg: `Rechecking: ${honesty.reason}` });
+        trace.push({ thought, action: "finish_rejected", args: { reply }, observation: honesty.reason });
+        continue;
+      }
       const needsApproval = Boolean(args.needs_approval ?? parsed?.needs_approval ?? lastDraft);
       return {
         ok: true,
@@ -211,11 +235,16 @@ async function runAgentLoop({
     let obs;
     try {
       obs = await executeTool(action, args);
-      if (action === "save_email_draft" && obs?.draft) {
+      if (obs && typeof obs === "object") {
+        // 3. Real post-action disk/memory verification!
+        const check = verifyToolObservation(action, obs);
+        obs = { ...obs, verified: check.verified, ...(check.note ? { verifyNote: check.note } : {}) };
+      }
+      if (action === "save_email_draft" && obs?.draft && obs?.verified !== false) {
         lastDraft = obs.draft;
       }
     } catch (err) {
-      obs = { ok: false, error: err.message };
+      obs = { ok: false, verified: false, error: err.message };
     }
 
     const obsStr = redactSensitive(JSON.stringify(obs)).slice(0, 2800);

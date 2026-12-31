@@ -25,6 +25,11 @@ const {
   isDraftRevisionCommand,
   runAgentLoop,
 } = require("../src/agent");
+const {
+  validateAndNormalizeToolCall,
+  verifyToolObservation,
+  checkHonestFinish,
+} = require("../src/agent-verifier");
 const { FEMALE_VOICES, isAllowedVoice, cleanSpeechText, synthesizeFemaleVoice } = require("../src/tts");
 const { isValidEmail, formatRfcMessage, sendSmtpEmail } = require("../src/email");
 const { findBrowserExecutable, detectCaptchaSignal } = require("../src/browser-agent");
@@ -739,5 +744,83 @@ test("v6.0.0 universal Agent-First routing and real system/file tools", () => {
     assert.equal(found.count, 1);
   } finally {
     fs.rmSync(created.dir, { recursive: true, force: true });
+  }
+});
+
+test("v6.1.0 hybrid fast commands + anti-mistake verifier & honesty self-correction", async () => {
+  // Fast explicit commands stay 0ms instant (even with "aur" or "batao"!)
+  assert.equal(
+    shouldRouteToAgentFirst("Chrome aur Notepad side by side laga do", [{ type: "arrange_window", op: "side_by_side", target: "chrome", secondTarget: "notepad" }], { agentFirstMode: true }),
+    false
+  );
+  assert.equal(
+    shouldRouteToAgentFirst("Notepad kholo aur likho Meeting at 10", [{ type: "open_app", app: "notepad" }, { type: "type_text", text: "Meeting at 10" }], { agentFirstMode: true }),
+    false
+  );
+  assert.equal(
+    shouldRouteToAgentFirst("battery kitni hai?", [{ type: "battery_status" }], { agentFirstMode: true }),
+    false
+  );
+  assert.equal(
+    shouldRouteToAgentFirst("wifi status batao", [{ type: "wifi_status" }], { agentFirstMode: true }),
+    false
+  );
+  // Open-ended / file / email / research goals go to Verified Agent
+  assert.equal(shouldRouteToAgentFirst("Desktop pe report.txt banao aur RAM likho", null, { agentFirstMode: true }), true);
+
+  // Pre-execution validation & normalization
+  assert.equal(validateAndNormalizeToolCall("fake_tool", {}).valid, false);
+  assert.equal(validateAndNormalizeToolCall("write_file", { filePath: "a.txt", content: "" }).valid, false);
+  assert.equal(validateAndNormalizeToolCall("save_email_draft", { to: "not-an-email", subject: "Hi", body: "Test" }).valid, false);
+  assert.equal(validateAndNormalizeToolCall("open_url", { url: "http://127.0.0.1:8080" }).valid, false);
+  const ytNorm = validateAndNormalizeToolCall("play_youtube", { query: "barbaad", index: "second" });
+  assert.equal(ytNorm.valid, true);
+  assert.equal(ytNorm.args.index, 2);
+  const urlNorm = validateAndNormalizeToolCall("fetch_webpage", { url: "iana.org" });
+  assert.equal(urlNorm.valid, true);
+  assert.equal(urlNorm.args.url, "https://iana.org");
+
+  // Post-execution disk verification catches missing file even if tool claims ok:true
+  assert.equal(verifyToolObservation("write_file", { ok: true, path: "C:\\__definitely_missing_skymate__.txt", bytes: 10 }).verified, false);
+
+  // Honesty gate catches fabricated emails, unsaved files, and fake "email sent" claims
+  assert.equal(checkHonestFinish({ goal: "save", reply: "Maine report file save kar di hai!", trace: [] }).ok, false);
+  assert.equal(checkHonestFinish({ goal: "email", reply: "Email contact@fake-company.io ko bhej di!", trace: [] }).ok, false);
+  assert.equal(checkHonestFinish({ goal: "draft", reply: "Draft ready hai!", trace: [], lastDraft: null }).ok, false);
+
+  // End-to-end self-correction inside runAgentLoop:
+  // Turn 1 lies ("file save kar di!"), Verifier blocks it -> Turn 2 calls real write_file -> Turn 3 succeeds honestly!
+  const os = require("node:os");
+  const path = require("node:path");
+  const fs = require("node:fs");
+  const tmpFile = path.join(os.tmpdir(), `skymate-verify-${Date.now()}.txt`);
+  let turn = 0;
+  const events = [];
+  try {
+    const res = await runAgentLoop({
+      goal: "report file save karo",
+      maxSteps: 5,
+      callModel: async () => {
+        turn++;
+        if (turn === 1) return JSON.stringify({ thought: "Finish early", action: "finish", args: { reply: "Maine report file save kar di hai!" } });
+        if (turn === 2) return JSON.stringify({ thought: "Actually save the file now", action: "write_file", args: { filePath: tmpFile, content: "Verified content" } });
+        return JSON.stringify({ thought: "Now verified", action: "finish", args: { reply: "Maine report file save kar di hai!" } });
+      },
+      executeTool: async (action, args) => {
+        if (action === "write_file") {
+          fs.writeFileSync(args.filePath, args.content, "utf8");
+          return { ok: true, path: args.filePath, bytes: Buffer.byteLength(args.content, "utf8") };
+        }
+        return { ok: false };
+      },
+      onStep: (e) => events.push(e.action),
+    });
+    assert.equal(turn, 3);
+    assert.ok(events.includes("verify"));
+    assert.ok(events.includes("write_file"));
+    assert.equal(fs.existsSync(tmpFile), true);
+    assert.equal(res.ok, true);
+  } finally {
+    try { if (fs.existsSync(tmpFile)) fs.unlinkSync(tmpFile); } catch {}
   }
 });
